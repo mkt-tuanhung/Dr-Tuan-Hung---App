@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend } from 'recharts';
 import { computeTrucPage } from '@/lib/kpiCalc';
 import StatCell from '@/components/kpi/StatCell.jsx';
+import TrucPageDailyPhonesAdmin from '@/components/kpi/TrucPageDailyPhonesAdmin.jsx';
 
 const fmtM = (n) => (n ? new Intl.NumberFormat('vi-VN').format(n) : '0') + 'đ';
 const fmt = (n) => n ? new Intl.NumberFormat('vi-VN').format(n) : '0';
@@ -12,6 +13,7 @@ const EMPTY = { staff_id: '', target_phones: '', target_close_rate: '', note: ''
 
 const TrucPageAdmin = ({ month, year }) => {
   const { profile: me } = useAuth();
+  const isAdmin = [me?.role, me?.role_2].includes('admin');
   const [subTab, setSubTab] = useState('assign');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -77,7 +79,7 @@ const TrucPageAdmin = ({ month, year }) => {
   return (
     <div className="space-y-4">
       <div className="e-seg">
-        {[['assign', 'Giao KPI & Danh sách'], ['progress', 'Theo dõi Tiến độ']].map(([id, label]) => (
+        {[['assign', 'Giao KPI & Danh sách'], ['progress', 'Theo dõi Tiến độ'], ['daily', 'Sửa SĐT theo ngày']].map(([id, label]) => (
           <button key={id} onClick={() => setSubTab(id)} className={`e-seg-item ${subTab === id ? 'e-seg-active' : 'text-slate-500'}`}>{label}</button>
         ))}
       </div>
@@ -175,6 +177,10 @@ const TrucPageAdmin = ({ month, year }) => {
             </div>
           </div>
         </>
+      )}
+
+      {subTab === 'daily' && (
+        <TrucPageDailyPhonesAdmin month={month} year={year} staff={staff} canEdit={isAdmin} />
       )}
 
       {subTab === 'progress' && (

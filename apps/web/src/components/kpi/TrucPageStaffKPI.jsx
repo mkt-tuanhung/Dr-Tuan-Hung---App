@@ -72,6 +72,7 @@ const TrucPageStaffKPI = () => {
   useEffect(() => { loadData(); }, [loadData]);
   // SĐT xin được của ngày đang chọn (hệ thống đếm: khách trực page tạo / Messenger tự tạo / gộp vào khách cũ)
   const isAuto = form.date >= AUTO_FROM;
+  const lockedRep = reports.find(r => r.date === form.date && r.phones_locked) || null; // ngày Admin đã sửa SĐT
   const [autoCount, setAutoCount] = useState(null);
   useEffect(() => {
     if (!profile?.id || !isAuto) { setAutoCount(null); return; }
@@ -290,7 +291,7 @@ const TrucPageStaffKPI = () => {
               <div className="min-w-0">
                 <label className="e-label">SĐT xin được {isAuto && <span className="ml-1 text-[10.5px] font-bold px-1.5 py-0.5 rounded-full bg-teal-50 text-teal-700">tự động</span>}</label>
                 {isAuto
-                  ? <div className="e-input h-12 lg:h-10 text-[16px] lg:text-[14px] tabular-nums bg-slate-50 text-slate-700 flex items-center" title="Hệ thống tự đếm từ Data khách: khách trực page tạo, khách Messenger tự tạo và khách cũ được cập nhật trong ngày">{autoCount ?? '…'}<span className="ml-2 text-[11.5px] text-slate-400 truncate">hệ thống đếm từ Data khách</span></div>
+                  ? <div className="e-input h-12 lg:h-10 text-[16px] lg:text-[14px] tabular-nums bg-slate-50 text-slate-700 flex items-center" title="Hệ thống tự đếm từ Data khách: khách trực page tạo, khách Messenger tự tạo và khách cũ được cập nhật trong ngày">{lockedRep ? lockedRep.total_phones : (autoCount ?? '…')}<span className="ml-2 text-[11.5px] text-slate-400 truncate">{lockedRep ? 'Admin đã sửa số ngày này' : 'hệ thống đếm từ Data khách'}</span></div>
                   : <input type="number" min="0" value={form.total_phones} onChange={e => setForm(f => ({ ...f, total_phones: e.target.value }))}
                       className="e-input h-12 lg:h-10 text-[16px] lg:text-[14px] tabular-nums" />}
               </div>
@@ -345,7 +346,7 @@ const TrucPageStaffKPI = () => {
                     <button onClick={() => deleteReport(r.id)} className="w-10 h-10 rounded-xl bg-danger-50 grid place-items-center text-danger-600 active:brightness-95 shrink-0" title="Xoá" aria-label="Xoá"><Trash2 className="w-[18px] h-[18px]" /></button>
                   </div>
                   <div className="grid grid-cols-4 gap-2 mt-3">
-                    <div className="rounded-xl bg-teal-50 px-1 py-2 text-center"><div className="text-[16px] font-bold text-teal-700 tabular-nums leading-tight">{fmt(r.total_phones)}</div><div className="text-[11.5px] text-slate-500 mt-0.5">SĐT{r.auto_updated_at ? ' · tự động' : ''}</div></div>
+                    <div className="rounded-xl bg-teal-50 px-1 py-2 text-center"><div className="text-[16px] font-bold text-teal-700 tabular-nums leading-tight">{fmt(r.total_phones)}</div><div className="text-[11.5px] text-slate-500 mt-0.5">SĐT{r.phones_locked ? ' · admin sửa' : r.auto_updated_at ? ' · tự động' : ''}</div></div>
                     <div className="rounded-xl bg-lavender-50 px-1 py-2 text-center"><div className="text-[16px] font-bold text-lavender-600 tabular-nums leading-tight">{fmt(r.total_interested_phones)}</div><div className="text-[11.5px] text-slate-500 mt-0.5">Quan tâm</div></div>
                     <div className="rounded-xl bg-slate-50 px-1 py-2 text-center"><div className="text-[16px] font-bold text-slate-800 tabular-nums leading-tight">{fmt(r.total_messages)}</div><div className="text-[11.5px] text-slate-500 mt-0.5">Tin nhắn</div></div>
                     <div className="rounded-xl bg-slate-50 px-1 py-2 text-center"><div className="text-[16px] font-bold text-slate-400 tabular-nums leading-tight">{fmt(r.total_spam_messages)}</div><div className="text-[11.5px] text-slate-500 mt-0.5">Spam</div></div>
@@ -372,7 +373,7 @@ const TrucPageStaffKPI = () => {
                   ) : reports.map(r => (
                     <tr key={r.id}>
                       <td className="text-slate-700">{r.date}</td>
-                      <td className="text-center font-semibold text-teal-700" title={r.auto_updated_at ? `Hệ thống tự đếm · cập nhật ${new Date(r.auto_updated_at).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })}` : 'Trực page tự báo'}>{fmt(r.total_phones)}{!r.auto_updated_at && <span className="ml-1 text-[10.5px] font-normal text-slate-400">tự báo</span>}</td>
+                      <td className="text-center font-semibold text-teal-700" title={r.auto_updated_at ? `Hệ thống tự đếm · cập nhật ${new Date(r.auto_updated_at).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })}` : 'Trực page tự báo'}>{fmt(r.total_phones)}{r.phones_locked ? <span className="ml-1 text-[10.5px] font-normal text-amber-700">admin sửa</span> : !r.auto_updated_at && <span className="ml-1 text-[10.5px] font-normal text-slate-400">tự báo</span>}</td>
                       <td className="text-center text-lavender-600">{fmt(r.total_interested_phones)}</td>
                       <td className="text-center">{fmt(r.total_messages)}</td>
                       <td className="text-center text-slate-400">{fmt(r.total_spam_messages)}</td>
