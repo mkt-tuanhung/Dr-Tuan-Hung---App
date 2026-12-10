@@ -10,7 +10,7 @@ import {
   Database, Clapperboard, BarChart2, FolderOpen, PlayCircle, Image as ImageIcon, Sprout, PieChart,
   Activity, CalendarDays, Smile, UserCheck, ClipboardList, UserX, Handshake, CalendarRange, ScrollText,
   Inbox, PhoneCall, BarChart3, ListTodo, Columns3, BookOpen, Library, Stethoscope, Workflow, KanbanSquare,
-  PartyPopper, Music2,
+  PartyPopper, Music2, ShoppingBag,
 } from 'lucide-react';
 
 export const ROLE_LABELS = {
@@ -65,6 +65,9 @@ export const FULL_MENU = [
   { id: 'payroll',    label: 'Bảng lương',      icon: Wallet, roles: ['accountant', 'admin', 'shareholder'] },
   { id: 'vien_phi',   label: 'Viện phí / Vật tư', icon: Activity, roles: ['accountant', 'admin', 'dieu_duong', 'shareholder'] },
 
+  // Bán sản phẩm — mọi nhân sự đều xem được doanh thu bán sản phẩm của nhau
+  { id: 'product_sales', label: 'Bán sản phẩm', icon: ShoppingBag, roles: ['all'] },
+
   // CRM
   { id: 'appointments', label: 'Lịch hẹn',       icon: CalendarDays, roles: ['all'], exclude: ['designer'] },
   { id: 'service_quality', label: 'Đánh giá dịch vụ', icon: Smile, roles: ['admin', 'accountant', 'shareholder', 'cskh', 'dieu_duong'] },
@@ -86,6 +89,7 @@ export const STAFF_GROUPS = [
   { title: 'KHÁCH HÀNG', ids: [
     { id: 'grp_crm', label: 'Khách hàng', icon: Database, ids: ['data_kh', 'crm_pipeline', 'khach_tu_van', 'khach_coc', 'khach_bong', 'service_quality'] },
     'appointments',
+    'product_sales',
     { id: 'grp_channels', label: 'Inbox & Tổng đài', icon: Inbox, ids: ['inbox', 'calls'] },
     { id: 'grp_clinic', label: 'Phẫu thuật', icon: Activity, ids: ['khach_phau_thuat', 'mo_doi_tac', 'hau_phau'] },
   ] },
