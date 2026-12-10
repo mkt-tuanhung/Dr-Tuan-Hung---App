@@ -77,7 +77,6 @@ const MENU_GROUPS = [
       { id: 'service_quality', label: 'Đánh giá dịch vụ', icon: Smile },
     ] },
     { id: 'appointments', label: 'Lịch hẹn', shortLabel: 'Lịch hẹn', icon: CalendarDays },
-    { id: 'product_sales', label: 'Bán sản phẩm', shortLabel: 'Bán SP', icon: ShoppingBag },
     { id: 'grp_channels', label: 'Inbox & Tổng đài', icon: Inbox, children: [
       { id: 'inbox', label: 'Hộp thư đa kênh', icon: Inbox },
       { id: 'calls', label: 'Tổng đài', icon: PhoneCall },
@@ -105,6 +104,7 @@ const MENU_GROUPS = [
   { title: 'TÀI CHÍNH', color: 'amber', items: [
     { id: 'reports', label: 'Báo cáo & Phân tích', shortLabel: 'Báo cáo', icon: BarChart3 },
     { id: 'finance', label: 'Doanh thu', icon: Banknote },
+    { id: 'product_sales', label: 'Bán sản phẩm', shortLabel: 'Bán SP', icon: ShoppingBag },
     { id: 'pl', label: 'Lãi / Lỗ (P&L)', icon: PieChart },
     { id: 'seeding_rev', label: 'Doanh thu Seeding', icon: Sprout },
     { id: 'cashflow', label: 'Kế toán dòng tiền', icon: BarChart2 },
