@@ -14,6 +14,7 @@ import ImageLightbox from '@/components/ImageLightbox.jsx';
 import { vnToday } from '@/lib/vnTime';
 import { ExpectedSurgeryField, planOf, surgeryPlanPatch, surgeryPlanError, surgeryPlanLabel } from '@/features/appointments/surgeryPlan.jsx';
 import { Customer360Button, CustomerName } from '@/features/crm/Customer360.jsx';
+import { ProductSaleButton } from '@/features/products/ProductSales.jsx';
 import { useCustomerFilters, applyCustomerFilters, CustomerFilterBar } from '@/features/crm/customerFilters.jsx';
 
 // Lưới ảnh bấm được -> mở popup xem/zoom
@@ -830,6 +831,7 @@ const CustomerScreen = ({ r, rs, canWrite, isAdmin, me, onClose, onConsult, onRe
             {r.status === 'scheduled' && canWrite && (
               <button onClick={() => onEval(r)} className="e-btn e-btn-primary e-btn-lg e-btn-block"><ClipboardCheck className="w-5 h-5" /> Đánh giá tư vấn</button>
             )}
+            {r.status === 'phau_thuat' && <ProductSaleButton phone={r.phone} customerName={r.customer_name} appointmentId={r.id} stage="tu_van" className="e-btn-lg e-btn-block justify-center" />}
             {stats.length === 0 && !r.service && <div className="e-card-flat e-empty text-[13px] text-slate-400">Chưa có thông tin chi tiết.</div>}
           </div>
         )}
@@ -912,6 +914,7 @@ const CustomerDetail = ({ r, rs, canWrite, isAdmin, me, onConsult, onRec, onEval
           <button title="Hồ sơ tư vấn" onClick={() => onConsult(r)} className="e-btn e-btn-secondary e-btn-sm"><FileText className="w-4 h-4" strokeWidth={2} />Hồ sơ</button>
           <button title="Ghi âm cuộc tư vấn" onClick={() => onRec(r)} className="e-btn e-btn-primary e-btn-sm"><span className="relative flex w-2 h-2"><span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white/80" /><span className="relative inline-flex rounded-full w-2 h-2 bg-white" /></span><Mic className="w-4 h-4" strokeWidth={2} />Ghi âm</button>
           {r.status === 'scheduled' && <button title="Đánh giá" onClick={() => onEval(r)} className="e-btn e-btn-outline e-btn-sm"><ClipboardCheck className="w-4 h-4" strokeWidth={2} />Đánh giá</button>}
+          {r.status === 'phau_thuat' && <ProductSaleButton phone={r.phone} customerName={r.customer_name} appointmentId={r.id} stage="tu_van" label="Bán sản phẩm" />}
         </div>
       )}
     </div>

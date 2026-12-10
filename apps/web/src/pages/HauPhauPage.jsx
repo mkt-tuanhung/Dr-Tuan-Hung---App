@@ -14,6 +14,7 @@ import MediaCustomerButton from '@/components/MediaCustomerButton.jsx';
 import { vnToday } from '@/lib/vnTime';
 import { askReason } from '@/components/ReasonPrompt.jsx';
 import { Customer360Button, CustomerName } from '@/features/crm/Customer360.jsx';
+import { ProductSaleButton } from '@/features/products/ProductSales.jsx';
 import { useCustomerFilters, applyCustomerFilters, CustomerFilterBar, useServerSearch, mergeById, searchOrCond } from '@/features/crm/customerFilters.jsx';
 
 // Ô "Lịch tái khám tiếp theo" (datetime-local) <-> timestamptz, luôn theo giờ Việt Nam
@@ -909,6 +910,8 @@ const HauPhauPage = () => {
             <UserPlus className="w-4 h-4" /> Phân công điều dưỡng
           </button>
         )}
+        {/* Bán sản phẩm trong lúc chăm khách: điều dưỡng (Hậu phẫu) / CSKH */}
+        <ProductSaleButton phone={careApp.phone} customerName={careApp.customer_name} appointmentId={careApp.id} stage={isCskhTab ? 'cskh' : 'hau_phau'} className="w-full justify-center" />
         <MediaCustomerButton appointment={careApp} me={profile}
           canAdd={['media', 'dieu_duong', 'cskh', 'marketing', 'admin'].some(r => [profile?.role, profile?.role_2].includes(r))} />
         {(isAdmin || isCskh) && (

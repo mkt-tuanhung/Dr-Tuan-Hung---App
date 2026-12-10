@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { supabase } from '@/lib/supabaseClient';
 import { useAuth } from '@/contexts/AuthContext.jsx';
 import { CustomerName } from '@/features/crm/Customer360.jsx';
-import { money, fmtDay, errText, isPsManager, useProducts } from './ProductSales.jsx';
+import { money, fmtDay, errText, isPsManager, useProducts, PS_STAGES } from './ProductSales.jsx';
 
 // ---------- Doanh thu bán sản phẩm (trang Doanh thu) ----------
 export default function ProductSalesFinance() {
@@ -22,7 +22,7 @@ export default function ProductSalesFinance() {
     setLoading(true);
     const ms = `${year}-${String(month).padStart(2, '0')}-01`;
     const me = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
-    const { data, error } = await supabase.from('product_sales').select('*, seller:profiles!seller_id(full_name)')
+    const { data, error } = await supabase.from('product_sales').select('*, seller:profiles!seller_id(full_name), creator:profiles!created_by(full_name)')
       .gte('sold_at', ms).lte('sold_at', me).order('sold_at', { ascending: false }).order('created_at', { ascending: false }).limit(5000);
     setErr(error || null); setRows(data || []); setLoading(false);
   }, [month, year]);
@@ -38,6 +38,11 @@ export default function ProductSalesFinance() {
   const byProduct = useMemo(() => {
     const m = {};
     rows.forEach(r => { const k = r.product_name; (m[k] = m[k] || { name: k, qty: 0, amount: 0 }); m[k].qty += Number(r.quantity || 0); m[k].amount += Number(r.amount || 0); });
+    return Object.values(m).sort((a, b) => b.amount - a.amount);
+  }, [rows]);
+  const byStage = useMemo(() => {
+    const m = {};
+    rows.forEach(r => { const k = r.stage || 'khac'; (m[k] = m[k] || { k, n: 0, amount: 0 }); m[k].n++; m[k].amount += Number(r.amount || 0); });
     return Object.values(m).sort((a, b) => b.amount - a.amount);
   }, [rows]);
   const del = async (r) => {
@@ -72,6 +77,14 @@ export default function ProductSalesFinance() {
             <div key={l} className="e-card px-4 py-3"><div className="text-[12px] text-slate-500">{l}</div><div className="text-[18px] font-bold text-slate-900 tabular-nums">{v}</div></div>
           ))}
         </div>
+        {byStage.length > 0 && (
+          <div className="e-card px-4 py-3">
+            <div className="text-[13px] font-semibold text-slate-800 mb-2">Bán được ở chặng nào</div>
+            <div className="flex flex-wrap gap-2">{byStage.map(st => (
+              <span key={st.k} className={`px-3 py-1.5 rounded-xl text-[13px] font-semibold ${PS_STAGES[st.k]?.cls || 'bg-slate-100 text-slate-600'}`}>{PS_STAGES[st.k]?.label || st.k}: {st.n} đơn · {money(st.amount)}</span>
+            ))}</div>
+          </div>
+        )}
         <div className="grid lg:grid-cols-2 gap-4">
           <div className="e-card overflow-hidden"><div className="px-4 py-3 border-b border-slate-100 font-semibold text-slate-800">Theo người bán</div>
             <table className="e-table"><thead><tr><th>Nhân sự</th><th className="num">Đơn</th><th className="num">Doanh thu</th><th className="num">Hoa hồng</th></tr></thead>
@@ -85,9 +98,9 @@ export default function ProductSalesFinance() {
         <div className="e-card overflow-hidden">
           <div className="px-4 py-3 border-b border-slate-100 font-semibold text-slate-800">Chi tiết đơn bán tháng {month}/{year}</div>
           <div className="overflow-x-auto"><table className="e-table min-w-[760px]">
-            <thead><tr><th>Ngày</th><th>Khách</th><th>Sản phẩm</th><th className="num">SL</th><th className="num">Thành tiền</th><th>Người bán</th><th className="num">HH</th><th></th></tr></thead>
+            <thead><tr><th>Ngày</th><th>Khách</th><th>Sản phẩm</th><th className="num">SL</th><th className="num">Thành tiền</th><th>Người bán</th><th>Chặng</th><th className="num">HH</th><th></th></tr></thead>
             <tbody>
-              {loading ? <tr><td colSpan={8} className="text-center py-6"><Loader2 className="w-5 h-5 animate-spin inline text-teal-500" /></td></tr>
+              {loading ? <tr><td colSpan={9} className="text-center py-6"><Loader2 className="w-5 h-5 animate-spin inline text-teal-500" /></td></tr>
                 : rows.length ? rows.map(r => (
                   <tr key={r.id}>
                     <td className="tabular-nums">{fmtDay(r.sold_at)}</td>
@@ -95,11 +108,12 @@ export default function ProductSalesFinance() {
                     <td>{r.product_name}{r.note && <div className="text-[11.5px] text-slate-400">{r.note}</div>}</td>
                     <td className="num">{Number(r.quantity)}</td>
                     <td className="num font-semibold">{money(r.amount)}</td>
-                    <td>{r.seller?.full_name || '—'}</td>
+                    <td>{r.seller?.full_name || '—'}{r.created_by && r.created_by !== r.seller_id && r.creator?.full_name && <div className="text-[11px] text-slate-400">ghi bởi {r.creator.full_name}</div>}</td>
+                    <td><span className={`px-1.5 py-0.5 rounded-full text-[11.5px] font-semibold ${PS_STAGES[r.stage || 'khac']?.cls || ''}`}>{PS_STAGES[r.stage || 'khac']?.label || r.stage}</span></td>
                     <td className="num text-teal-700">{money(r.commission_amount)} <span className="text-slate-400 text-[11px]">{Number(r.commission_pct)}%</span></td>
                     <td className="text-right">{mgr && <button type="button" onClick={() => del(r)} className="text-slate-300 hover:text-rose-500"><Trash2 className="w-4 h-4" /></button>}</td>
                   </tr>))
-                : <tr><td colSpan={8} className="text-center text-slate-400 py-6">Chưa có đơn bán sản phẩm trong tháng. Ghi đơn ngay trong hồ sơ khách (Data khách / Hồ sơ 360 → Sản phẩm).</td></tr>}
+                : <tr><td colSpan={9} className="text-center text-slate-400 py-6">Chưa có đơn bán sản phẩm trong tháng. Ghi đơn ngay trong hồ sơ khách (Data khách / Hồ sơ 360 → Sản phẩm).</td></tr>}
             </tbody>
           </table></div>
         </div>

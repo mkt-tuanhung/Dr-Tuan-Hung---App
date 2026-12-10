@@ -53,7 +53,7 @@ create index if not exists idx_ps_data on public.product_sales(data_id);
 create index if not exists idx_ps_sold on public.product_sales(sold_at desc);
 create index if not exists idx_ps_seller on public.product_sales(seller_id, sold_at);
 
--- Kiểm soát: nhân sự chỉ ghi đơn do CHÍNH MÌNH bán, % lấy theo danh mục, ngày bán trong 3 ngày gần đây,
+-- Kiểm soát: chọn người bán thực tế (lưu người ghi), % lấy theo danh mục, ngày bán trong 3 ngày gần đây,
 -- sửa/xoá trong 24 giờ, không ghi vào tháng đã chốt lương. Admin / kế toán được làm mọi thứ.
 create or replace function public.ps_guard() returns trigger
 language plpgsql security definer set search_path = public as $q$
@@ -83,7 +83,9 @@ begin
   end if;
   if not mgr then
     if new.product_id is null then raise exception 'Chọn sản phẩm trong danh mục (nhờ admin thêm sản phẩm mới)'; end if;
-    if new.seller_id is distinct from auth.uid() then raise exception 'Chỉ ghi được sản phẩm do chính bạn bán'; end if;
+    -- (10/12) Người ghi chọn được NGƯỜI BÁN thực tế (nhận hoa hồng); created_by lưu người ghi để đối chiếu
+    if new.seller_id is null then raise exception 'Chọn người bán (người nhận hoa hồng)'; end if;
+    if tg_op = 'UPDATE' and new.seller_id is distinct from old.seller_id then raise exception 'Đổi người bán — nhờ admin / kế toán'; end if;
     if new.sold_at > today or new.sold_at < today - 3 then raise exception 'Ngày bán chỉ được trong 3 ngày gần đây — nhờ admin ghi giúp'; end if;
     if tg_op = 'UPDATE' and old.created_at < now() - interval '24 hours' then raise exception 'Đơn đã quá 24 giờ — nhờ admin sửa'; end if;
     if exists (select 1 from payroll where staff_id = new.seller_id and status = 'locked'
@@ -107,6 +109,11 @@ create policy "ps_update" on public.product_sales for update
   with check (public.ps_is_manager() or created_by = auth.uid());
 create policy "ps_delete" on public.product_sales for delete
   using (public.ps_is_manager() or (created_by = auth.uid() and created_at > now() - interval '24 hours'));
+
+-- (10/12) Chặng chăm sóc nơi bán được: tu_van | phau_thuat | hau_phau | cskh | khac  + ca (lịch hẹn) liên quan
+alter table public.product_sales add column if not exists stage text,
+  add column if not exists appointment_id uuid references public.customer_appointments(id) on delete set null;
+create index if not exists idx_ps_appt on public.product_sales(appointment_id);
 
 do $$ begin alter publication supabase_realtime add table public.product_sales; exception when others then null; end $$;
 notify pgrst, 'reload schema';
