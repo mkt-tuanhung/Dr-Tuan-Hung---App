@@ -90,7 +90,7 @@ const MyPayrollPage = () => {
     const roleGuess = (isManager ? staffList.find(s => s.id === tid) : profile);
     const isSeedingTarget = roleGuess?.role === 'seeding' || roleGuess?.role_2 === 'seeding';
 
-    const [profRes, payRes, attRes, apptRes, surgRes, bongRes, cocRes, pageRes, advRes, salRes, winRes, partnerRes, seedRes, priorData] = await Promise.all([
+    const [profRes, payRes, attRes, apptRes, surgRes, bongRes, cocRes, pageRes, advRes, salRes, winRes, partnerRes, seedRes, psRes, priorData] = await Promise.all([
       supabase.from('profiles').select('id, full_name, employee_id, role, role_2, position, base_salary, allowance, employment_status, fixed_salary, bank_name, bank_account').eq('id', tid).maybeSingle(),
       supabase.from('payroll').select('*').eq('staff_id', tid),
       supabase.from('attendance').select('staff_id, status, date, overtime_hours, late_early_hours').eq('staff_id', tid).gte('date', ms).lte('date', meDay),
@@ -107,6 +107,7 @@ const MyPayrollPage = () => {
       isSeedingTarget
         ? supabase.from('customer_appointments').select('customer_name, revenue, hospital_fee, surgery_date').eq('customer_source', 'Seeding').eq('status', 'phau_thuat').gte('surgery_date', ms).lte('surgery_date', meDay).limit(2000)
         : Promise.resolve({ data: [] }),
+      supabase.from('product_sales').select('seller_id, customer_name, product_name, quantity, amount, commission_pct, commission_amount, sold_at').eq('seller_id', tid).gte('sold_at', ms).lte('sold_at', meDay).limit(2000),
       fetchTelesalePrior(ms), // lịch sử bong/cọc trước tháng — chống thưởng lịch hẹn lặp
     ]);
 
@@ -116,7 +117,7 @@ const MyPayrollPage = () => {
       att: attRes.data || [], appts: apptRes.data || [], surg: surgRes.data || [],
       bong: bongRes.data || [], coc: cocRes.data || [], pages: pageRes.data || [],
       adv: advRes.data || [], salAdv: salRes.data || [], contentWins: winRes.data || [],
-      partner: partnerRes.data || [], seeding: seedRes.data || [], prior: priorData,
+      partner: partnerRes.data || [], seeding: seedRes.data || [], productSales: psRes.data || [], prior: priorData,
     });
     setLoading(false);
   }, [targetId, month, year, isManager, staffList, profile]);

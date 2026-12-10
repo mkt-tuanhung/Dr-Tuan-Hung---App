@@ -12,8 +12,9 @@ import { deptOfProfile, profileByName, deptStyle } from '@/lib/departments';
 import { DeptTag, DeptCard, MediaThumbs } from '@/components/TimelineBits.jsx';
 import {
   Phone, CalendarDays, Wallet, Stethoscope, Image as ImageIcon, Mic, Smile, History, PhoneCall,
-  MessageSquare, HandCoins, Activity, UserX, Check, ExternalLink, Sparkles, StickyNote, Route, Pencil,
+  MessageSquare, HandCoins, Activity, UserX, Check, ExternalLink, Sparkles, StickyNote, Route, Pencil, ShoppingBag,
 } from 'lucide-react';
+import { CustomerProductsPanel, useCustomerProductSales } from '@/features/products/ProductSales.jsx';
 import { supabase } from '@/lib/supabaseClient';
 import { Drawer, EmptyState, ErrorState, PermissionDenied } from '@/components/ds';
 import ImageLightbox from '@/components/ImageLightbox.jsx';
@@ -38,6 +39,7 @@ const TABS = [
   { id: 'timeline', label: 'Dòng thời gian', icon: History },
   { id: 'treatments', label: 'Lịch hẹn & liệu trình', icon: Stethoscope },
   { id: 'payments', label: 'Thanh toán', icon: Wallet },
+  { id: 'products', label: 'Sản phẩm', icon: ShoppingBag },
   { id: 'images', label: 'Hình ảnh', icon: ImageIcon },
   { id: 'recordings', label: 'Ghi âm & AI', icon: Mic },
   { id: 'reviews', label: 'Đánh giá', icon: Smile },
@@ -101,8 +103,11 @@ function journeyIndex(lead, appts) {
   return lead ? 0 : -1;
 }
 
-function buildTimeline(d, lead, appts, who, staff = []) {
+function buildTimeline(d, lead, appts, who, staff = [], sales = []) {
   const ev = [];
+  // Mua sản phẩm (ai bán)
+  sales.forEach(r => ev.push({ at: r.created_at || r.sold_at, icon: ShoppingBag, tone: 'e-tone-success', dept: r.seller_id ? deptOfProfile(staff.find(s => s.id === r.seller_id)) : 'system', by: r.seller?.full_name || '',
+    title: `Mua sản phẩm · ${r.product_name}${Number(r.quantity) !== 1 ? ` × ${Number(r.quantity)}` : ''} · ${money(r.amount)}`, sub: [r.seller?.full_name && `Người bán: ${r.seller.full_name}`, r.note].filter(Boolean).join(' · ') }));
   const byId = (id) => staff.find(s => s.id === id);
   if (lead?.created_at) ev.push({ at: lead.getfly_created_at || lead.created_at, icon: Sparkles, tone: 'e-tone-neutral', dept: /messenger/i.test(lead.source || '') ? 'messenger' : lead.created_by ? 'truc_page' : 'system', title: 'Khách vào Data KH', sub: [lead.source, lead.telesale_id ? `Telesale ${who(lead.telesale_id)}` : null].filter(Boolean).join(' · ') });
   (d.activities || []).forEach(a => ev.push({
@@ -154,6 +159,9 @@ function Customer360Drawer({ target, onClose, onRetarget }) {
   const staffName = useMemo(() => Object.fromEntries(staff.map(s => [s.id, s.full_name])), [staff]);
   const who = useCallback((id) => (id ? names?.[id] || staffName[id] || '—' : '—'), [names, staffName]);
   const lead = d?.lead;
+  // Sản phẩm khách đã mua (theo SĐT + Data khách)
+  const ps = useCustomerProductSales({ phone: target?.phone || d?.phone, dataId: lead?.id });
+  const productSpend = ps.rows.reduce((s, r) => s + Number(r.amount || 0), 0);
   const name = lead?.customer_name || appts[0]?.customer_name || target?.name || 'Khách hàng';
 
   const surgeries = appts.filter(a => a.status === 'phau_thuat');
@@ -165,11 +173,11 @@ function Customer360Drawer({ target, onClose, onRetarget }) {
   const jIdx = journeyIndex(lead, appts);
   const missingRpc = !!state.error && (state.error.code === 'PGRST202' || /get_customer_360/.test(state.error.message || ''));
 
-  const timeline = useMemo(() => (d?.found ? buildTimeline(d, lead, appts, who, staff) : []), [d, lead, appts, who, staff]);
+  const timeline = useMemo(() => (d?.found ? buildTimeline(d, lead, appts, who, staff, ps.rows) : []), [d, lead, appts, who, staff, ps.rows]);
   const images = useMemo(() => appts.flatMap(a => [['consult_image_urls', 'Ảnh tư vấn'], ['note_image_urls', 'Ảnh ghi chú'], ['deposit_bill_url', 'Bill cọc'], ['hospital_fee_proof', 'Chứng từ viện phí']]
     .flatMap(([k, label]) => urlsOf(a[k]).map(url => ({ url, label, service: a.service })))), [appts]);
   const mediaLinks = useMemo(() => (d?.media || []).flatMap(m => urlsOf(m.source_links).map(url => ({ url, m }))), [d]);
-  const counts = { treatments: appts.length, images: images.length + mediaLinks.length, recordings: d?.recordings?.length || 0, reviews: d?.reviews?.length || 0 };
+  const counts = { products: ps.rows.length, treatments: appts.length, images: images.length + mediaLinks.length, recordings: d?.recordings?.length || 0, reviews: d?.reviews?.length || 0 };
 
   let body;
   if (state.loading) {
@@ -208,7 +216,7 @@ function Customer360Drawer({ target, onClose, onRetarget }) {
         {/* Chỉ số */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {[
-            { label: 'Tổng chi tiêu', value: money(spend), hint: `${surgeries.length} ca phẫu thuật` },
+            { label: 'Tổng chi tiêu', value: money(spend + productSpend), hint: `${surgeries.length} ca phẫu thuật${ps.rows.length ? ` · ${ps.rows.length} sản phẩm` : ''}` },
             { label: 'Tiền cọc', value: money(deposits), hint: `${appts.filter(a => Number(a.deposit_amount) > 0).length} lần cọc` },
             { label: 'Khách từ', value: day(since), hint: `${appts.length} lịch hẹn` },
             { label: 'Hài lòng (CSAT)', value: avgCsat != null ? avgCsat.toFixed(1) : '—', hint: `${csat.length} đánh giá` },
@@ -297,6 +305,10 @@ function Customer360Drawer({ target, onClose, onRetarget }) {
             })}
           </div>
         ))}
+
+        {tab === 'products' && (
+          <CustomerProductsPanel phone={target?.phone || d.phone} dataId={lead?.id} customerName={name} ps={ps} />
+        )}
 
         {tab === 'payments' && (
           <div className="e-card overflow-hidden">

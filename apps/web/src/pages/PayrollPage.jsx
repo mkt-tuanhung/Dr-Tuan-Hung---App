@@ -10,7 +10,7 @@ import { PAY_STATUS_LABEL, isEditableStatus, isLockedStatus, isMissingTable, has
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import QRCode from 'qrcode';
 import {
-  computeSaleOffline, computeTelesale, computeTrucPage, computeDieuDuong, computeBacSi, computePartner, computeSeeding, computeOvertime, fetchTelesalePrior, isRecheck, SALE_HALF_SOURCES,
+  computeSaleOffline, computeTelesale, computeTrucPage, computeDieuDuong, computeBacSi, computePartner, computeSeeding, computeOvertime, fetchTelesalePrior, isRecheck, SALE_HALF_SOURCES, productSalesHH,
 } from '@/lib/kpiCalc';
 import { encryptPayslip } from '@/lib/payslipCrypto';
 
@@ -70,7 +70,7 @@ const PayrollPage = () => {
     const ids = (staff || []).map(s => s.id);
     const safe = ids.length ? ids : ['00000000-0000-0000-0000-000000000000'];
 
-    const [attRes, apptRes, surgRes, bongRes, cocRes, pageRes, advRes, payRes, histRes, salRes, winRes, partnerRes, prior] = await Promise.all([
+    const [attRes, apptRes, surgRes, bongRes, cocRes, pageRes, advRes, payRes, histRes, salRes, winRes, partnerRes, psRes, prior] = await Promise.all([
       supabase.from('attendance').select('staff_id, status, date, overtime_hours, late_early_hours').gte('date', ms).lte('date', meDay).in('staff_id', safe),
       supabase.from('customer_appointments').select('sale_id, telesale_id, telesale_id_2, status, service').gte('appointment_date', ms).lte('appointment_date', meDay),
       supabase.from('customer_appointments').select('customer_name, phone, service, sale_id, telesale_id, telesale_id_2, revenue, upsale_revenue, hospital_fee, customer_source, bong_date, deposit_date, surgery_type, bac_si_id, phu_mo_1_id, phu_mo_2_id, phu_mo_3_id, truc_dem_id, truc_dem_id_2, hau_phau_id, additional_hau_phau_ids').eq('status', 'phau_thuat').gte('surgery_date', ms).lte('surgery_date', meDay),
@@ -84,6 +84,8 @@ const PayrollPage = () => {
       supabase.from('salary_advances').select('staff_id, amount').eq('status', 'approved').eq('month', month).eq('year', year),
       supabase.from('media_clips').select('editor_id, win, win_amount, approved_to_run').gte('evaluated_at', ms).lt('evaluated_at', meNext),
       supabase.from('partner_surgeries').select('customer_name, partner_name, surgery_type, partner_fee, surgery_fee, partner_paid, bac_si_id, phu_mo_1_id, phu_mo_2_id, phu_mo_3_id').gte('surgery_date', ms).lte('surgery_date', meDay),
+      // Đơn bán sản phẩm trong tháng → hoa hồng cho người bán
+      supabase.from('product_sales').select('seller_id, customer_name, product_name, quantity, amount, commission_pct, commission_amount, sold_at').gte('sold_at', ms).lte('sold_at', meDay).limit(5000),
       fetchTelesalePrior(ms), // lịch sử bong/cọc trước tháng — chống thưởng lịch hẹn lặp
     ]);
 
@@ -91,6 +93,7 @@ const PayrollPage = () => {
     const bong = bongRes.data || [], coc = cocRes.data || [], pages = pageRes.data || [], partner = partnerRes.data || [];
     const adv = advRes.data || [], payroll = payRes.data || [], salAdv = salRes.data || [];
     const contentWins = winRes.data || [];
+    const productSales = psRes.data || [];
     // Editor OUTSOURCE không nhận 500k/clip duyệt (chỉ nhận thưởng Win nếu có)
     const winBonusOf = (id, isOutsource) => contentWins.filter(w => w.editor_id === id).reduce((s, w) => s + (w.win ? Number(w.win_amount || 0) : 0) + (w.approved_to_run && !isOutsource ? 500000 : 0), 0);
 
@@ -133,14 +136,16 @@ const PayrollPage = () => {
       // Team seeding dùng chung 1 tài khoản → hoa hồng tính trên TẤT CẢ ca nguồn "Seeding"
       const seedOff = rolesArr.includes('seeding') ? computeSeeding(surg.filter(a => a.customer_source === 'Seeding')) : null;
       const wins = winBonusOf(s.id, s.position === 'Outsource');
+      const prodOff = productSalesHH(productSales, s.id);   // hoa hồng bán sản phẩm
 
-      const commission = (saleOff?.tongHH || 0) + (teleOff?.tongHH || 0) + (ddOff?.tongHH || 0) + (trucOff?.hh || 0) + (bacSiOff?.tongHH || 0) + (partnerOff?.tongHH || 0) + (seedOff?.tongHH || 0) + wins;
+      const commission = (saleOff?.tongHH || 0) + (teleOff?.tongHH || 0) + (ddOff?.tongHH || 0) + (trucOff?.hh || 0) + (bacSiOff?.tongHH || 0) + (partnerOff?.tongHH || 0) + (seedOff?.tongHH || 0) + wins + prodOff.tongHH;
 
       // Thành phần cho Trực page / Editor (các vị trí không có bảng từng khách)
       const commDetail = [];
       if (trucOff?.hh) commDetail.push({ label: `SĐT quan tâm (${trucOff.interested} × 20.000đ)`, amount: trucOff.hh });
       if (seedOff?.tongHH) commDetail.push({ label: `Hoa hồng Seeding (${seedOff.perCase.length} ca × 20% DT−viện phí)`, amount: seedOff.tongHH });
       if (wins) commDetail.push({ label: 'Thưởng clip (Media/Editor)', amount: wins });
+      prodOff.perOrder.forEach(o => commDetail.push({ label: `Bán SP · ${o.name} · ${o.product}${o.qty !== 1 ? ` ×${o.qty}` : ''} (${o.pct}% × ${new Intl.NumberFormat('vi-VN').format(o.amount)}đ)`, amount: o.hh }));
 
       // Chi tiết tăng ca theo từng ngày
       const otDetail = att.filter(a => a.staff_id === s.id && Number(a.overtime_hours) > 0)

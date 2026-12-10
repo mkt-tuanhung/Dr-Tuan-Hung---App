@@ -18,7 +18,7 @@ export default function PLPage() {
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [year, setYear] = useState(now.getFullYear());
   const [loading, setLoading] = useState(true);
-  const [d, setD] = useState({ revenue: 0, ads: 0, hospitalFee: 0, expenses: 0, materials: 0, labor: 0, cases: 0, cocRev: 0, cocCount: 0, cocOffset: 0, cocOffsetCount: 0 });
+  const [d, setD] = useState({ revenue: 0, ads: 0, hospitalFee: 0, expenses: 0, materials: 0, labor: 0, cases: 0, cocRev: 0, cocCount: 0, cocOffset: 0, cocOffsetCount: 0, productRev: 0, productCount: 0 });
   // Quỹ rủi ro: trích từ dòng tiền để dự phòng — P&L và dòng tiền tự trừ khoản trích
   const [risk, setRisk] = useState({ entries: [], monthDep: 0, monthWit: 0, totalFund: 0 });
 
@@ -26,7 +26,7 @@ export default function PLPage() {
     setLoading(true);
     const startDate = `${year}-${String(month).padStart(2, '0')}-01`;
     const endDate = lastDay(year, month);
-    const [apptRes, feeRes, adsRes, expRes, prRes, partnerRes, matRes, riskRes, cocRes] = await Promise.all([
+    const [apptRes, feeRes, adsRes, expRes, prRes, partnerRes, matRes, riskRes, cocRes, psRes] = await Promise.all([
       // Doanh thu ca mổ: chỉ khách đã phẫu thuật (kèm cọc để đối trừ chéo tháng)
       supabase.from('customer_appointments').select('revenue, surgery_date, deposit_amount, deposit_date').eq('status', 'phau_thuat'),
       // Viện phí: MỌI khách có viện phí trong tháng (bất kể trạng thái) — khớp module Viện phí
@@ -41,6 +41,8 @@ export default function PLPage() {
       // DT CỌC thu trong tháng: mọi khoản cọc có deposit_date trong tháng, KHÔNG lọc status
       // (khách lên ca mổ thì status thành phau_thuat nhưng tiền cọc vẫn tính ở tháng đã cọc)
       supabase.from('customer_appointments').select('deposit_amount').gt('deposit_amount', 0).gte('deposit_date', startDate).lte('deposit_date', endDate),
+      // Doanh thu BÁN SẢN PHẨM trong tháng (hoa hồng người bán đã nằm trong chi phí lương)
+      supabase.from('product_sales').select('amount').gte('sold_at', startDate).lte('sold_at', endDate).limit(5000),
     ]);
     let revenue = 0, hospitalFee = 0, cases = 0, cocOffset = 0, cocOffsetCount = 0;
     (apptRes.data || []).forEach(a => {
@@ -59,7 +61,8 @@ export default function PLPage() {
     const materials = (matRes.data || []).reduce((s, x) => s + Number(x.amount || 0), 0);
     const labor = (prRes.data || []).reduce((s, x) => s + (Number(x.net_salary || 0) - Number(x.unpaid_advance || 0)), 0);
     const cocRev = (cocRes.data || []).reduce((s2, c) => s2 + Number(c.deposit_amount || 0), 0);
-    setD({ revenue, ads, hospitalFee, expenses, materials, labor, cases, cocRev, cocCount: (cocRes.data || []).length, cocOffset, cocOffsetCount });
+    const productRev = (psRes.data || []).reduce((s2, x) => s2 + Number(x.amount || 0), 0);
+    setD({ revenue, ads, hospitalFee, expenses, materials, labor, cases, cocRev, cocCount: (cocRes.data || []).length, cocOffset, cocOffsetCount, productRev, productCount: (psRes.data || []).length });
     const allRisk = riskRes.data || [];
     const inMonth = allRisk.filter(r => r.date >= startDate && r.date <= endDate);
     setRisk({
@@ -81,8 +84,9 @@ export default function PLPage() {
 
   const riskNet = risk.monthDep - risk.monthWit; // trích ròng trong tháng
   const totalCost = d.ads + d.hospitalFee + d.expenses + d.materials + d.labor + riskNet;
-  const profit = d.revenue - totalCost;
-  const margin = d.revenue > 0 ? (profit / d.revenue * 100) : 0;
+  const totalRev = d.revenue + d.productRev;   // ca mổ + bán sản phẩm
+  const profit = totalRev - totalCost;
+  const margin = totalRev > 0 ? (profit / totalRev * 100) : 0;
   const perCase = d.cases > 0 ? profit / d.cases : 0;
 
   const costRows = [
@@ -168,7 +172,8 @@ export default function PLPage() {
               <span className="e-metric-icon max-lg:w-10 max-lg:h-10"><DollarSign /></span>
               <div className="min-w-0">
                 <div className="e-metric-label">Doanh thu</div>
-                <div className="e-metric-value max-lg:text-[17px]">{fmt(d.revenue)}</div>
+                <div className="e-metric-value max-lg:text-[17px]">{fmt(totalRev)}</div>
+                {d.productRev > 0 && <div className="text-[11.5px] text-slate-400">gồm bán SP {fmt(d.productRev)}</div>}
               </div>
             </div>
             <div className="e-metric max-lg:flex-col max-lg:items-start max-lg:gap-2 max-lg:p-3.5">
@@ -182,7 +187,7 @@ export default function PLPage() {
               <span className="e-metric-icon e-tone-info"><Banknote /></span>
               <div className="min-w-0">
                 <div className="e-metric-label">Tiền thực về trong tháng</div>
-                <div className="e-metric-value">{fmt(d.revenue - d.cocOffset + d.cocRev)}</div>
+                <div className="e-metric-value">{fmt(d.revenue - d.cocOffset + d.cocRev + d.productRev)}</div>
               </div>
             </div>
           </div>
@@ -215,10 +220,15 @@ export default function PLPage() {
                   <div className="flex-1 min-w-0"><span className="text-slate-600">Cọc thu trong tháng</span> <span className="text-[12px] text-slate-400 max-lg:block">· {d.cocCount} khách — đối trừ khi lên ca mổ</span></div>
                   <div className="font-semibold text-info-600 tabular-nums">+ {fmt(d.cocRev)}</div>
                 </div>
+                <div className="px-4 lg:px-5 py-3 flex items-center gap-3">
+                  <span className="w-5 text-center font-bold text-info-600">+</span>
+                  <div className="flex-1 min-w-0"><span className="text-slate-600">Doanh thu bán sản phẩm</span> <span className="text-[12px] text-slate-400 max-lg:block">· {d.productCount} đơn</span></div>
+                  <div className="font-semibold text-info-600 tabular-nums">+ {fmt(d.productRev)}</div>
+                </div>
               </div>
               <div className="px-4 lg:px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-3">
                 <div className="text-[13px] lg:text-[14px] font-bold text-teal-900"><span className="lg:hidden">Tổng thực về</span><span className="hidden lg:inline">Tổng tiền thực về trong tháng</span></div>
-                <div className="text-[18px] lg:text-[20px] font-bold text-teal-900 tabular-nums">{fmt(d.revenue - d.cocOffset + d.cocRev)}</div>
+                <div className="text-[18px] lg:text-[20px] font-bold text-teal-900 tabular-nums">{fmt(d.revenue - d.cocOffset + d.cocRev + d.productRev)}</div>
               </div>
             </div>
 
