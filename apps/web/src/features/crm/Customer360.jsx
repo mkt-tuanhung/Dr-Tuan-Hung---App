@@ -244,7 +244,7 @@ function Customer360Drawer({ target, onClose, onRetarget }) {
         </ol>
 
         <div className="e-tabs">
-          {TABS.map(t => (
+          {TABS.filter(t => t.id !== 'products' || surgeries.length > 0 || ps.rows.length > 0).map(t => (
             <button key={t.id} onClick={() => setTab(t.id)} className={`e-tab ${tab === t.id ? 'e-tab-active' : ''}`}>
               <t.icon /> {t.label}{counts[t.id] ? <span className="e-tab-count">{counts[t.id]}</span> : null}
             </button>
@@ -306,7 +306,7 @@ function Customer360Drawer({ target, onClose, onRetarget }) {
           </div>
         ))}
 
-        {tab === 'products' && (
+        {tab === 'products' && (surgeries.length > 0 || ps.rows.length > 0) && (
           <CustomerProductsPanel phone={target?.phone || d.phone} dataId={lead?.id} customerName={name} ps={ps} />
         )}
 

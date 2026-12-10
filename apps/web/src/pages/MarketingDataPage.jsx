@@ -1461,7 +1461,8 @@ const CustomerProfile = ({ row, me, staff, teleStaff = [], canWrite, canAssign, 
     { k: 'call', label: 'Cuộc gọi', n: calls.length },
     { k: 'care', label: 'Ghi chú', n: cares.length },
     { k: 'exchange', label: 'Trao đổi nội bộ', n: exchanges.length },
-    { k: 'products', label: 'Sản phẩm', n: ps.rows.length },
+    // Mục Sản phẩm chỉ có với khách ĐÃ PHẪU THUẬT (hoặc đã từng mua)
+    ...(appts.some(a => a.status === 'phau_thuat') || ps.rows.length ? [{ k: 'products', label: 'Sản phẩm', n: ps.rows.length }] : []),
     ...(row.getfly_id ? [{ k: 'getfly', label: 'Ghi chú GetFly', n: gf.notes.length }] : []),
     { k: 'info', label: 'Thông tin' },
   ];
