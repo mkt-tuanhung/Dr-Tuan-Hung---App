@@ -89,13 +89,12 @@ export const STAFF_GROUPS = [
   { title: 'KHÁCH HÀNG', ids: [
     { id: 'grp_crm', label: 'Khách hàng', icon: Database, ids: ['data_kh', 'crm_pipeline', 'khach_tu_van', 'khach_coc', 'khach_bong', 'service_quality'] },
     'appointments',
-    'product_sales',
     { id: 'grp_channels', label: 'Inbox & Tổng đài', icon: Inbox, ids: ['inbox', 'calls'] },
     { id: 'grp_clinic', label: 'Phẫu thuật', icon: Activity, ids: ['khach_phau_thuat', 'mo_doi_tac', 'hau_phau'] },
   ] },
   // Marketing là 1 nhóm lớn riêng; flat = hiện thẳng các mục con (không lồng thêm mục cha "Marketing")
   { title: 'MARKETING', flat: true, ids: ['marketing'] },
-  { title: 'TÀI CHÍNH', ids: ['reports', 'finance', 'pl', 'cashflow', 'payroll', 'vien_phi', 'seeding_rev', 'audit_log'] },
+  { title: 'TÀI CHÍNH', ids: ['reports', 'finance', 'product_sales', 'pl', 'cashflow', 'payroll', 'vien_phi', 'seeding_rev', 'audit_log'] },
   { title: 'ĐÀO TẠO', ids: ['cskh_handbook', 'pro_handbook', 'proc_handbook', 'library'] },
   { title: 'SỰ KIỆN', ids: [
     { id: 'grp_event', label: 'Event', icon: PartyPopper, ids: ['event_hub', 'event_van_nghe'] },
