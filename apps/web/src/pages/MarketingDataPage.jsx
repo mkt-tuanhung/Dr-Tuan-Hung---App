@@ -15,11 +15,12 @@ import PipelineBoard from '@/features/crm/PipelineBoard.jsx';
 import { Customer360Button, CustomerName } from '@/features/crm/Customer360.jsx';
 import { useGetflyNotes, GetflyNotesList } from '@/features/crm/GetflyNotes.jsx';
 import { surgeryPlanLabel } from '@/features/appointments/surgeryPlan.jsx';
-import { Database, Plus, Upload, Search, X, Trash2, Link2, Download, Users, Flame, CheckCircle2, Headphones, UserX, ChevronLeft, ChevronRight, Phone, PhoneCall, HeartHandshake, Clock, Copy, CalendarClock, Save, FileText, CalendarDays, Sparkles, UserPlus, SlidersHorizontal, Send, MoreHorizontal, ArrowLeft, Mail, MapPin, Cake, Tag, Wallet, Receipt, Stethoscope, Activity, Lightbulb, Gauge, AlertTriangle, MessageSquare, Pencil, Gem, Hash, UserCheck, LayoutList, Columns3, StickyNote, ImagePlus, Film, Loader2, GripVertical, Wand2 } from 'lucide-react';
+import { Database, Plus, Upload, Search, X, Trash2, Link2, Download, Users, Flame, CheckCircle2, Headphones, UserX, ChevronLeft, ChevronRight, Phone, PhoneCall, HeartHandshake, Clock, Copy, CalendarClock, Save, FileText, CalendarDays, Sparkles, UserPlus, SlidersHorizontal, Send, MoreHorizontal, ArrowLeft, Mail, MapPin, Cake, Tag, Wallet, Receipt, Stethoscope, Activity, Lightbulb, Gauge, AlertTriangle, MessageSquare, Pencil, Gem, Hash, UserCheck, LayoutList, Columns3, StickyNote, ImagePlus, Film, Loader2, GripVertical, Wand2, Package } from 'lucide-react';
 import { vnToday } from '@/lib/vnTime';
 import { askReason, LOST_REASONS } from '@/components/ReasonPrompt.jsx';
 import MentionInput from '@/components/MentionInput.jsx';
 import { takePendingFocus } from '@/lib/notif';
+import { CustomerProductsPanel, useCustomerProductSales } from '@/features/products/ProductSales.jsx';
 import { uploadToR2, uploadViaPresignWithProgress } from '@/lib/r2Client';
 
 const STATUS = {
@@ -1242,6 +1243,7 @@ const CustomerProfile = ({ row, me, staff, teleStaff = [], canWrite, canAssign, 
   useEffect(() => { loadActs(); loadAppts(); }, [loadActs, loadAppts]);
   useEffect(() => { setTab('activity'); }, [row.id]);
   const gf = useGetflyNotes(row);   // lịch sử ghi chú GetFly
+  const ps = useCustomerProductSales({ phone: row.phone, dataId: row.id });   // sản phẩm khách đã mua
 
   const calls = acts.filter(a => a.type === 'call');
   const cares = acts.filter(a => a.type === 'care');
@@ -1425,6 +1427,10 @@ const CustomerProfile = ({ row, me, staff, teleStaff = [], canWrite, canAssign, 
       if (a.post_op_status) ev.push({ at: `${a.surgery_date || a.appointment_date}T13:00:00`, icon: HeartHandshake, color: '#3FA7A2', dept: 'dieu_duong', title: 'Hậu phẫu / CSKH', desc: a.post_op_status });
       if (a.bong_date) ev.push({ at: `${a.bong_date}T12:00:00`, icon: UserX, color: '#D9635C', dept: 'sale_offline', title: 'Khách bong lịch', desc: [a.bong_reason && `Lý do: ${a.bong_reason}`, a.service].filter(Boolean).join(' · ') });
     });
+    ps.rows.forEach(r => ev.push({
+      at: r.created_at || r.sold_at, icon: Package, color: '#5BAE7B', dept: r.seller_id ? deptOfProfile(allStaff.find(x => x.id === r.seller_id)) : 'system',
+      title: `Mua sản phẩm · ${r.product_name}${Number(r.quantity) !== 1 ? ` × ${Number(r.quantity)}` : ''} · ${fmtMoney(r.amount)}`, desc: r.note || '', by: r.seller?.full_name,
+    }));
     return ev.filter(e => e.at).sort((x, y) => new Date(y.at) - new Date(x.at));
   })();
 
@@ -1455,6 +1461,7 @@ const CustomerProfile = ({ row, me, staff, teleStaff = [], canWrite, canAssign, 
     { k: 'call', label: 'Cuộc gọi', n: calls.length },
     { k: 'care', label: 'Ghi chú', n: cares.length },
     { k: 'exchange', label: 'Trao đổi nội bộ', n: exchanges.length },
+    { k: 'products', label: 'Sản phẩm', n: ps.rows.length },
     ...(row.getfly_id ? [{ k: 'getfly', label: 'Ghi chú GetFly', n: gf.notes.length }] : []),
     { k: 'info', label: 'Thông tin' },
   ];
@@ -1713,7 +1720,7 @@ const CustomerProfile = ({ row, me, staff, teleStaff = [], canWrite, canAssign, 
       )}
 
       {/* ===== Các tab nhập liệu ===== */}
-      {['call', 'care', 'exchange', 'getfly', 'appts', 'info'].includes(tab) && (
+      {['call', 'care', 'exchange', 'products', 'getfly', 'appts', 'info'].includes(tab) && (
         <div className="rounded-2xl bg-white border border-slate-200/80 shadow-soft p-4 lg:p-5">
             {/* ---- GỌI ĐIỆN ---- */}
             {tab === 'call' && (
@@ -1766,6 +1773,9 @@ const CustomerProfile = ({ row, me, staff, teleStaff = [], canWrite, canAssign, 
             )}
 
             {/* ---- TRAO ĐỔI NỘI BỘ ---- */}
+            {/* ---- SẢN PHẨM ĐÃ MUA (ai bán) — người bán ghi đơn ngay tại đây ---- */}
+            {tab === 'products' && <CustomerProductsPanel phone={row.phone} dataId={row.id} customerName={row.customer_name} ps={ps} />}
+
             {tab === 'exchange' && (
               <div className="space-y-4">
                 <ExchangeComposer row={row} me={me} onSaved={() => { loadActs(); onChanged?.(); }} />

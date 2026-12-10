@@ -388,7 +388,17 @@ export const computeOvertime = (records = [], base = 0, D = PAYROLL_STANDARD_DAY
 };
 export const CLIP_APPROVE_BONUS = 500000; // thưởng editor mỗi clip được Ads duyệt chạy Ads
 
-export const computePayrollRow = ({ staff, att = [], appts = [], surg = [], bong = [], coc = [], pages = [], adv = [], salAdv = [], contentWins = [], partner = [], seeding = [], prior = null, saved = null, period = null }) => {
+// Hoa hồng BÁN SẢN PHẨM của 1 nhân sự: tổng commission_amount các đơn họ bán (đã lọc theo tháng)
+export const productSalesHH = (rows = [], staffId) => {
+  const mine = (rows || []).filter(r => r.seller_id === staffId);
+  return {
+    tongHH: mine.reduce((s, r) => s + Number(r.commission_amount || 0), 0),
+    doanhSo: mine.reduce((s, r) => s + Number(r.amount || 0), 0),
+    perOrder: mine.map(r => ({ name: r.customer_name || 'Khách', product: r.product_name, qty: Number(r.quantity || 1), amount: Number(r.amount || 0), pct: Number(r.commission_pct || 0), hh: Number(r.commission_amount || 0), date: r.sold_at })),
+  };
+};
+
+export const computePayrollRow = ({ staff, att = [], appts = [], surg = [], bong = [], coc = [], pages = [], adv = [], salAdv = [], contentWins = [], partner = [], seeding = [], productSales = [], prior = null, saved = null, period = null }) => {
   const D = PAYROLL_STANDARD_DAYS;
   // Số công = ngày CÓ MẶT (present/muộn/về sớm = 1) + nghỉ nửa ngày (0.5)
   const workingDays = att.filter(a => a.staff_id === staff.id)
@@ -421,7 +431,9 @@ export const computePayrollRow = ({ staff, att = [], appts = [], surg = [], bong
     .reduce((s, w) => s + (w.win ? Number(w.win_amount || 0) : 0) + (w.approved_to_run && !isOutsource ? CLIP_APPROVE_BONUS : 0), 0);
   // Mổ đối tác: BS 50% tiền đối tác + phụ mổ điều dưỡng (áp dụng cho mọi nhân sự được phân)
   const partnerHH = computePartner(partner, staff.id).tongHH;
-  const commission = [staff.role, staff.role_2].filter(Boolean).reduce((sum, role) => sum + commissionForRole(role), 0) + winBonus + partnerHH;
+  // Hoa hồng bán sản phẩm: mọi nhân sự bán được (product_sales.seller_id), tính theo tháng bán
+  const productHH = productSalesHH(productSales, staff.id).tongHH;
+  const commission = [staff.role, staff.role_2].filter(Boolean).reduce((sum, role) => sum + commissionForRole(role), 0) + winBonus + partnerHH + productHH;
 
   const otherBonus = Number(saved?.other_bonus || 0);
   const otherDeduction = Number(saved?.other_deduction || 0);
