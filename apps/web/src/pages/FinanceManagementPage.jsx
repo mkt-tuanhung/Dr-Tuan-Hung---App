@@ -9,8 +9,7 @@ import MoneyInput from '@/components/MoneyInput.jsx';
 import FinanceRevenueSummary from '@/components/FinanceRevenueSummary.jsx';
 import FinanceAdsSummary from '@/components/FinanceAdsSummary.jsx';
 import FinanceHospitalFeeSummary from '@/components/FinanceHospitalFeeSummary.jsx';
-import { Banknote, Wallet, Users, TrendingUp, Calendar as CalendarIcon, Filter, Search, X, Upload, Download, Pencil, Trash2, ChevronLeft, ChevronRight, CircleDollarSign, Undo2, PiggyBank, ReceiptText, Plus, Phone, StickyNote, ShoppingBag } from 'lucide-react';
-import ProductSalesFinance from '@/features/products/ProductSalesFinance.jsx';
+import { Banknote, Wallet, Users, TrendingUp, Calendar as CalendarIcon, Filter, Search, X, Upload, Download, Pencil, Trash2, ChevronLeft, ChevronRight, CircleDollarSign, Undo2, PiggyBank, ReceiptText, Plus, Phone, StickyNote } from 'lucide-react';
 import { vnToday } from '@/lib/vnTime';
 import { CustomerName } from '@/features/crm/Customer360.jsx';
 
@@ -403,9 +402,6 @@ const FinanceManagementPage = () => {
           <button onClick={() => setActiveTab('revenue')} className={`e-tab ${activeTab === 'revenue' ? 'e-tab-active' : ''}`}>
             <Banknote /> Doanh Thu
           </button>
-          <button onClick={() => setActiveTab('products')} className={`e-tab ${activeTab === 'products' ? 'e-tab-active' : ''}`}>
-            <ShoppingBag /> Bán sản phẩm
-          </button>
           {canViewAds && (
             <button onClick={() => setActiveTab('expenses')} className={`e-tab ${activeTab === 'expenses' ? 'e-tab-active' : ''}`}>
               <Wallet /> Tài chính
@@ -413,8 +409,6 @@ const FinanceManagementPage = () => {
           )}
         </div>
       </div>
-
-      {activeTab === 'products' && <ProductSalesFinance />}
 
       {activeTab === 'revenue' && (
         <div className="flex flex-col gap-4">

@@ -14,6 +14,7 @@ import KhachPhauThuatPage from '@/pages/KhachPhauThuatPage.jsx';
 import KhachBongPage from '@/pages/KhachBongPage.jsx';
 import HauPhauPage from '@/pages/HauPhauPage.jsx';
 import FinanceManagementPage from '@/pages/FinanceManagementPage.jsx';
+import ProductSalesPage from '@/features/products/ProductSalesPage.jsx';
 import PLPage from '@/pages/PLPage.jsx';
 import AdvanceExpensePage from '@/pages/AdvanceExpensePage.jsx';
 import VienPhiPage from '@/pages/VienPhiPage.jsx';
@@ -41,7 +42,7 @@ import {
   Clapperboard, FolderOpen, PlayCircle, Image as ImageIcon, ChevronDown, RefreshCw, Clock, CalendarRange,
   AlarmClock, Coins, ReceiptText, ClipboardCheck, LineChart, ScrollText,
   Inbox, PhoneCall, BarChart3, ListTodo, Settings as SettingsIcon, Columns3, BookOpen, Library, Stethoscope, Workflow, KanbanSquare,
-  PartyPopper, Music2,
+  PartyPopper, Music2, ShoppingBag,
 } from 'lucide-react';
 import PermissionsPage from '@/features/permissions/PermissionsPage.jsx';
 import AuditLogPage from '@/features/audit/AuditLogPage.jsx';
@@ -76,6 +77,7 @@ const MENU_GROUPS = [
       { id: 'service_quality', label: 'Đánh giá dịch vụ', icon: Smile },
     ] },
     { id: 'appointments', label: 'Lịch hẹn', shortLabel: 'Lịch hẹn', icon: CalendarDays },
+    { id: 'product_sales', label: 'Bán sản phẩm', shortLabel: 'Bán SP', icon: ShoppingBag },
     { id: 'grp_channels', label: 'Inbox & Tổng đài', icon: Inbox, children: [
       { id: 'inbox', label: 'Hộp thư đa kênh', icon: Inbox },
       { id: 'calls', label: 'Tổng đài', icon: PhoneCall },
@@ -763,6 +765,7 @@ const AdminDashboard = () => {
       case 'hr': return <HRManagementPage initialTab={hrInitialTab} />;
       case 'deposit_management': return <DepositManagementPage />;
       case 'appointments': return <AppointmentManagementPage />;
+      case 'product_sales': return <ProductSalesPage />;
       case 'khach_phau_thuat': return <KhachPhauThuatPage setActiveTab={setActiveTab} />;
       case 'hau_phau': return <HauPhauPage />;
       case 'advances': return <AdvanceExpensePage />;

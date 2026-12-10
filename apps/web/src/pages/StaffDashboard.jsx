@@ -28,6 +28,7 @@ const VanNgheSinhNhatPage = React.lazy(() => import('@/features/event/VanNgheSin
 import DieuDuongStaffKPI from '@/components/kpi/DieuDuongStaffKPI.jsx';
 import { EditorKpiLoader } from '@/features/marketing/EditorStatsPanel.jsx';
 import FinanceManagementPage from '@/pages/FinanceManagementPage.jsx';
+import ProductSalesPage from '@/features/products/ProductSalesPage.jsx';
 import PLPage from '@/pages/PLPage.jsx';
 import AppointmentManagementPage from '@/pages/AppointmentManagementPage.jsx';
 import KhachCocPage from '@/pages/KhachCocPage.jsx';
@@ -425,6 +426,7 @@ const StaffDashboard = () => {
     if (activeTab === 'finance') return <FinanceManagementPage />;
     if (activeTab === 'pl') return <PLPage />;
     if (activeTab === 'appointments') return <AppointmentManagementPage setActiveTab={setActiveTab} />;
+    if (activeTab === 'product_sales') return <ProductSalesPage />;
     if (activeTab === 'khach_coc') return <KhachCocPage setActiveTab={setActiveTab} />;
     if (activeTab === 'khach_bong') return <KhachBongPage setActiveTab={setActiveTab} />;
     if (activeTab === 'khach_phau_thuat') return <KhachPhauThuatPage setActiveTab={setActiveTab} />;
