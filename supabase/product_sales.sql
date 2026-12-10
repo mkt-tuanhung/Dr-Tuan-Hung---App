@@ -61,6 +61,14 @@ declare mgr boolean := ps_is_manager(); p record; today date := (now() at time z
 begin
   if tg_op = 'INSERT' then new.created_by := coalesce(auth.uid(), new.created_by); new.created_at := now(); end if;
   new.updated_at := now();
+  -- (10/12) Tên sản phẩm gõ tự do: trùng tên danh mục thì gắn vào, chưa có thì TỰ THÊM vào danh mục (hoa hồng mặc định 10%)
+  if new.product_id is null and coalesce(trim(new.product_name), '') <> '' then
+    select id into new.product_id from products
+     where lower(regexp_replace(trim(name), '\s+', ' ', 'g')) = lower(regexp_replace(trim(new.product_name), '\s+', ' ', 'g')) limit 1;
+    if new.product_id is null then
+      insert into products (name, price, commission_pct, created_by) values (trim(new.product_name), 0, 10, auth.uid()) returning id into new.product_id;
+    end if;
+  end if;
   if new.product_id is not null then
     select * into p from products where id = new.product_id;
     if found then
@@ -82,7 +90,7 @@ begin
     raise exception 'Khách chưa thực hiện phẫu thuật — chỉ khách đã phẫu thuật mới ghi bán sản phẩm';
   end if;
   if not mgr then
-    if new.product_id is null then raise exception 'Chọn sản phẩm trong danh mục (nhờ admin thêm sản phẩm mới)'; end if;
+    if new.product_id is null then raise exception 'Nhập tên sản phẩm'; end if;
     -- (10/12) Người ghi chọn được NGƯỜI BÁN thực tế (nhận hoa hồng); created_by lưu người ghi để đối chiếu
     if new.seller_id is null then raise exception 'Chọn người bán (người nhận hoa hồng)'; end if;
     if tg_op = 'UPDATE' and new.seller_id is distinct from old.seller_id then raise exception 'Đổi người bán — nhờ admin / kế toán'; end if;

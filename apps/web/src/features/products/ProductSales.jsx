@@ -33,6 +33,9 @@ export const stageOfProfile = (p) => {
   if (r.includes('sale_offline') || r.includes('telesale')) return 'tu_van';
   return 'khac';
 };
+// % hoa hồng mặc định cho sản phẩm gõ mới (chưa có trong danh mục) — admin chỉnh từng sản phẩm ở Danh mục
+export const DEFAULT_PCT = 10;
+const normName = (t) => String(t || '').trim().toLowerCase().replace(/\s+/g, ' ');
 export const isPsManager = (profile) => ['admin', 'accountant'].some(r => [profile?.role, profile?.role_2].includes(r));
 export const errText = (e) => (/product_sales|products/.test(e?.message || '') && /does not exist|schema cache/.test(e?.message || '')
   ? 'Chưa bật tính năng Bán sản phẩm trên database (chạy supabase/product_sales.sql)' : (e?.message || String(e)));
@@ -79,25 +82,25 @@ export function CustomerProductsPanel({ phone, dataId, customerName, ps, onChang
   const sellers = staff.filter(s => s.is_active !== false);
   const [open, setOpen] = useState(defaultOpen);
   const today = vnToday();
-  const blank = { product_id: '', quantity: '1', unit_price: '', amount: '', seller_id: profile?.id || '', sold_at: today, note: '' };
+  const blank = { product_name: '', quantity: '1', unit_price: '', amount: '', seller_id: profile?.id || '', sold_at: today, note: '' };
   const [f, setF] = useState(blank);
   const [saving, setSaving] = useState(false);
-  const prod = products.find(p => p.id === f.product_id);
+  // Sản phẩm: gõ tự do hoặc chọn gợi ý; trùng tên danh mục thì lấy % hoa hồng của sản phẩm đó
+  const prod = products.find(p => normName(p.name) === normName(f.product_name));
   const amountAuto = Number(f.quantity || 0) * Number(String(f.unit_price).replace(/\D/g, '') || 0);
   const amount = f.amount !== '' ? Number(String(f.amount).replace(/\D/g, '')) : amountAuto;
-  const pct = prod ? Number(prod.commission_pct || 0) : 0;
+  const pct = prod ? Number(prod.commission_pct || 0) : DEFAULT_PCT;
   const set = (k, v) => setF(x => ({ ...x, [k]: v }));
-  const pick = (id) => { const p = products.find(x => x.id === id); setF(x => ({ ...x, product_id: id, unit_price: p ? String(Math.round(p.price || 0)) : '', amount: '' })); };
 
   const save = async () => {
-    if (!f.product_id) { toast.error('Chọn sản phẩm'); return; }
+    if (!f.product_name.trim()) { toast.error('Nhập tên sản phẩm'); return; }
     if (!(Number(f.quantity) > 0)) { toast.error('Nhập số lượng'); return; }
     if (!(amount > 0)) { toast.error('Nhập đơn giá / thành tiền'); return; }
     if (!f.seller_id) { toast.error('Chọn người bán — người nhận hoa hồng'); return; }
     setSaving(true);
     const { error } = await supabase.from('product_sales').insert({
       data_id: dataId || null, phone: phone || null, customer_name: customerName || null,
-      product_id: f.product_id, product_name: prod?.name || '', quantity: Number(f.quantity),
+      product_id: prod?.id || null, product_name: prod?.name || f.product_name.trim(), quantity: Number(f.quantity),
       unit_price: Number(String(f.unit_price).replace(/\D/g, '') || 0), amount, commission_pct: pct,
       seller_id: f.seller_id, sold_at: f.sold_at || today, note: f.note.trim() || null,
       stage: stage || stageOfProfile(profile), appointment_id: appointmentId || null,
@@ -132,21 +135,18 @@ export function CustomerProductsPanel({ phone, dataId, customerName, ps, onChang
         <div className="rounded-2xl border border-teal-100 bg-teal-50/40 p-3.5 space-y-2.5">
           <div className="flex items-center justify-between"><div className="text-[13.5px] font-bold text-slate-800">Ghi bán sản phẩm cho {customerName || 'khách'}</div>
             <button type="button" aria-label="Đóng" onClick={() => setOpen(false)} className="w-8 h-8 rounded-lg grid place-items-center text-slate-400 hover:bg-white"><X className="w-4 h-4" /></button></div>
-          {products.length === 0 ? (
-            <div className="text-[13px] text-amber-700 bg-amber-50 rounded-xl px-3 py-2">Chưa có sản phẩm trong danh mục. {mgr ? 'Vào Doanh thu → Bán sản phẩm → Danh mục để thêm.' : 'Nhờ admin / kế toán thêm sản phẩm vào danh mục.'}</div>
-          ) : (<>
+          <>
             <div>
-              <label className="block text-[11.5px] font-semibold text-slate-500 mb-1">Sản phẩm *</label>
-              <select value={f.product_id} onChange={e => pick(e.target.value)} className={inp}>
-                <option value="">— Chọn sản phẩm —</option>
-                {products.map(p => <option key={p.id} value={p.id}>{p.name} · {money(p.price)} · HH {Number(p.commission_pct)}%</option>)}
-              </select>
+              <label className="block text-[11.5px] font-semibold text-slate-500 mb-1">Sản phẩm * <span className="font-normal text-slate-400">(gõ tên hoặc chọn gợi ý)</span></label>
+              <input list={`ps-products-${dataId || phone || 'x'}`} value={f.product_name} onChange={e => setF(x => ({ ...x, product_name: e.target.value, amount: '' }))} placeholder="VD: Kem phục hồi sau mổ, Đai định hình…" className={inp} />
+              <datalist id={`ps-products-${dataId || phone || 'x'}`}>{products.map(p => <option key={p.id} value={p.name} />)}</datalist>
+              {f.product_name.trim() && <div className="text-[11.5px] mt-1 text-slate-500">{prod ? <>Có trong danh mục · hoa hồng {pct}%{Number(prod.price) > 0 ? ` · giá gợi ý ${money(prod.price)}` : ''}</> : <>Sản phẩm mới · hoa hồng mặc định {pct}% (tự thêm vào danh mục)</>}</div>}
             </div>
             <div className="grid grid-cols-3 gap-2">
               <div><label className="block text-[11.5px] font-semibold text-slate-500 mb-1">Số lượng</label>
                 <input type="number" min="1" value={f.quantity} onChange={e => { set('quantity', e.target.value); set('amount', ''); }} className={`${inp} tabular-nums`} /></div>
-              <div><label className="block text-[11.5px] font-semibold text-slate-500 mb-1">Đơn giá</label>
-                <input inputMode="numeric" value={f.unit_price ? Number(String(f.unit_price).replace(/\D/g, '')).toLocaleString('vi-VN') : ''} onChange={e => { set('unit_price', e.target.value.replace(/\D/g, '')); set('amount', ''); }} className={`${inp} tabular-nums`} /></div>
+              <div><label className="block text-[11.5px] font-semibold text-slate-500 mb-1">Giá bán *</label>
+                <input inputMode="numeric" placeholder={prod && Number(prod.price) > 0 ? Number(prod.price).toLocaleString('vi-VN') : 'Tự điền'} value={f.unit_price ? Number(String(f.unit_price).replace(/\D/g, '')).toLocaleString('vi-VN') : ''} onChange={e => { set('unit_price', e.target.value.replace(/\D/g, '')); set('amount', ''); }} className={`${inp} tabular-nums`} /></div>
               <div><label className="block text-[11.5px] font-semibold text-slate-500 mb-1">Thành tiền thực thu</label>
                 <input inputMode="numeric" value={amount ? amount.toLocaleString('vi-VN') : ''} onChange={e => set('amount', e.target.value.replace(/\D/g, ''))} className={`${inp} tabular-nums font-semibold`} title="Sửa nếu có giảm giá" /></div>
             </div>
@@ -162,11 +162,11 @@ export function CustomerProductsPanel({ phone, dataId, customerName, ps, onChang
             </div>
             <div><label className="block text-[11.5px] font-semibold text-slate-500 mb-1">Ghi chú</label>
               <input value={f.note} onChange={e => set('note', e.target.value)} placeholder="VD: tặng kèm, giảm 10%…" className={inp} /></div>
-            {prod && amount > 0 && <div className="text-[12.5px] text-slate-600">Hoa hồng cho <b>{sellers.find(x => x.id === f.seller_id)?.full_name || 'người bán'}</b>: <b className="text-teal-700">{money(Math.round(amount * pct / 100))}</b> ({pct}%) — cộng vào lương tháng {f.sold_at.slice(5, 7)}/{f.sold_at.slice(0, 4)}</div>}
+            {f.product_name.trim() && amount > 0 && <div className="text-[12.5px] text-slate-600">Hoa hồng cho <b>{sellers.find(x => x.id === f.seller_id)?.full_name || 'người bán'}</b>: <b className="text-teal-700">{money(Math.round(amount * pct / 100))}</b> ({pct}%) — cộng vào lương tháng {f.sold_at.slice(5, 7)}/{f.sold_at.slice(0, 4)}</div>}
             <button type="button" onClick={save} disabled={saving} className="w-full h-11 rounded-xl bg-teal-600 text-white font-bold text-[14px] inline-flex items-center justify-center gap-2 disabled:opacity-60">
               {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />} Lưu đơn bán
             </button>
-          </>)}
+          </>
         </div>
       )}
 
