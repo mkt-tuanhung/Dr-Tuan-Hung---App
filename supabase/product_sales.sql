@@ -76,6 +76,11 @@ begin
       from (select id, coalesce(new.customer_name, customer_name) customer_name from marketing_data
              where right(regexp_replace(coalesce(phone, ''), '\D', '', 'g'), 9) = k order by created_at limit 1) x;
   end if;
+  -- (10/12) Chỉ bán sản phẩm cho khách ĐÃ PHẪU THUẬT tại phòng khám
+  if tg_op = 'INSERT' and not exists (select 1 from customer_appointments ca where ca.status = 'phau_thuat'
+       and right(regexp_replace(coalesce(ca.phone, ''), '\D', '', 'g'), 9) = k and length(k) = 9) then
+    raise exception 'Khách chưa thực hiện phẫu thuật — chỉ khách đã phẫu thuật mới ghi bán sản phẩm';
+  end if;
   if not mgr then
     if new.product_id is null then raise exception 'Chọn sản phẩm trong danh mục (nhờ admin thêm sản phẩm mới)'; end if;
     if new.seller_id is distinct from auth.uid() then raise exception 'Chỉ ghi được sản phẩm do chính bạn bán'; end if;
