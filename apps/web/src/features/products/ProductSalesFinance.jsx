@@ -140,13 +140,13 @@ function ProductCatalog() {
   return (
     <div className="e-card overflow-hidden">
       <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2">
-        <div><div className="font-semibold text-slate-800">Danh mục sản phẩm</div><div className="text-[12px] text-slate-500">% hoa hồng áp cho người bán; đổi % chỉ ảnh hưởng đơn bán mới.</div></div>
+        <div><div className="font-semibold text-slate-800">Danh mục sản phẩm</div><div className="text-[12px] text-slate-500">Nhân viên gõ tên sản phẩm mới khi bán sẽ tự thêm vào đây với hoa hồng mặc định 10%. Giá bán do người bán tự điền; % hoa hồng áp cho đơn bán mới.</div></div>
         <button type="button" onClick={() => setEdit({ name: '', price: '', commission_pct: 10, is_active: true })} className="e-btn e-btn-primary e-btn-sm"><Plus className="w-4 h-4" /> Thêm sản phẩm</button>
       </div>
       {edit && (
         <div className="p-4 bg-teal-50/40 border-b border-slate-100 grid grid-cols-1 sm:grid-cols-[1fr_160px_120px_auto] gap-2 items-end">
           <div><label className="block text-[11.5px] font-semibold text-slate-500 mb-1">Tên sản phẩm</label><input value={edit.name} onChange={e => setEdit({ ...edit, name: e.target.value })} className={inp} /></div>
-          <div><label className="block text-[11.5px] font-semibold text-slate-500 mb-1">Giá bán</label><input inputMode="numeric" value={edit.price ? Number(String(edit.price).replace(/\D/g, '')).toLocaleString('vi-VN') : ''} onChange={e => setEdit({ ...edit, price: e.target.value.replace(/\D/g, '') })} className={`${inp} tabular-nums`} /></div>
+          <div><label className="block text-[11.5px] font-semibold text-slate-500 mb-1">Giá gợi ý (không bắt buộc)</label><input inputMode="numeric" value={edit.price ? Number(String(edit.price).replace(/\D/g, '')).toLocaleString('vi-VN') : ''} onChange={e => setEdit({ ...edit, price: e.target.value.replace(/\D/g, '') })} className={`${inp} tabular-nums`} /></div>
           <div><label className="block text-[11.5px] font-semibold text-slate-500 mb-1">% hoa hồng</label><input type="number" min="0" max="100" step="0.5" value={edit.commission_pct} onChange={e => setEdit({ ...edit, commission_pct: e.target.value })} className={`${inp} tabular-nums`} /></div>
           <div className="flex gap-2">
             <button type="button" onClick={save} disabled={saving} className="e-btn e-btn-primary e-btn-sm h-10">{saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />} Lưu</button>
@@ -155,7 +155,7 @@ function ProductCatalog() {
         </div>
       )}
       <table className="e-table">
-        <thead><tr><th>Sản phẩm</th><th className="num">Giá bán</th><th className="num">% HH</th><th>Trạng thái</th><th></th></tr></thead>
+        <thead><tr><th>Sản phẩm</th><th className="num">Giá gợi ý</th><th className="num">% HH</th><th>Trạng thái</th><th></th></tr></thead>
         <tbody>
           {products.length ? products.map(p => (
             <tr key={p.id} className={p.is_active ? '' : 'opacity-50'}>
