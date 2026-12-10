@@ -15,6 +15,7 @@ import MoDoiTacPage from '@/pages/MoDoiTacPage.jsx';
 import { Handshake, Stethoscope } from 'lucide-react';
 import { vnToday } from '@/lib/vnTime';
 import { Customer360Button, CustomerName } from '@/features/crm/Customer360.jsx';
+import { ProductSaleButton } from '@/features/products/ProductSales.jsx';
 import { useCustomerFilters, applyCustomerFilters, CustomerFilterBar, useServerSearch, mergeById, searchOrCond } from '@/features/crm/customerFilters.jsx';
 
 const KhachPhauThuatPage = ({ setActiveTab }) => {
@@ -440,6 +441,8 @@ const KhachPhauThuatPage = ({ setActiveTab }) => {
                         </div>
 
                         <div className="flex flex-wrap gap-2 empty:hidden">
+                          {/* Bán sản phẩm ngay ở ca mổ (sale / điều dưỡng phân ca / CSKH) */}
+                          <ProductSaleButton phone={app.phone} customerName={app.customer_name} appointmentId={app.id} stage="phau_thuat" className="grow basis-[140px] justify-center" />
                           {['admin', 'accountant', 'cskh'].includes(profile?.role) && (<>
                             {app.hospital_fee ? (
                               <span className="e-badge e-tone-success h-[34px] rounded-[10px] justify-center grow basis-[120px]">
