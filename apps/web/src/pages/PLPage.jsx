@@ -18,7 +18,7 @@ export default function PLPage() {
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [year, setYear] = useState(now.getFullYear());
   const [loading, setLoading] = useState(true);
-  const [d, setD] = useState({ revenue: 0, ads: 0, hospitalFee: 0, expenses: 0, materials: 0, labor: 0, cases: 0, cocRev: 0, cocCount: 0, cocOffset: 0, cocOffsetCount: 0, productRev: 0, productCount: 0 });
+  const [d, setD] = useState({ revenue: 0, ads: 0, hospitalFee: 0, expenses: 0, materials: 0, labor: 0, cases: 0, cocRev: 0, cocCount: 0, cocOffset: 0, cocOffsetCount: 0, productRev: 0, productCount: 0, debt: 0, debtCount: 0 });
   // Quỹ rủi ro: trích từ dòng tiền để dự phòng — P&L và dòng tiền tự trừ khoản trích
   const [risk, setRisk] = useState({ entries: [], monthDep: 0, monthWit: 0, totalFund: 0 });
 
@@ -28,7 +28,7 @@ export default function PLPage() {
     const endDate = lastDay(year, month);
     const [apptRes, feeRes, adsRes, expRes, prRes, partnerRes, matRes, riskRes, cocRes, psRes] = await Promise.all([
       // Doanh thu ca mổ: chỉ khách đã phẫu thuật (kèm cọc để đối trừ chéo tháng)
-      supabase.from('customer_appointments').select('revenue, surgery_date, deposit_amount, deposit_date').eq('status', 'phau_thuat'),
+      supabase.from('customer_appointments').select('revenue, surgery_date, deposit_amount, deposit_date, pay:surgery_payments(status, debt_amount)').eq('status', 'phau_thuat'),
       // Viện phí: MỌI khách có viện phí trong tháng (bất kể trạng thái) — khớp module Viện phí
       supabase.from('customer_appointments').select('hospital_fee, hospital_fee_date').not('hospital_fee', 'is', null).gte('hospital_fee_date', startDate).lte('hospital_fee_date', endDate + 'T23:59:59'),
       supabase.from('marketing_ads_performance').select('amount_spent, date').gte('date', startDate).lte('date', endDate),
@@ -44,10 +44,13 @@ export default function PLPage() {
       // Doanh thu BÁN SẢN PHẨM trong tháng (hoa hồng người bán đã nằm trong chi phí lương)
       supabase.from('product_sales').select('amount').gte('sold_at', startDate).lte('sold_at', endDate).limit(5000),
     ]);
-    let revenue = 0, hospitalFee = 0, cases = 0, cocOffset = 0, cocOffsetCount = 0;
+    let revenue = 0, hospitalFee = 0, cases = 0, cocOffset = 0, cocOffsetCount = 0, debt = 0, debtCount = 0;
     (apptRes.data || []).forEach(a => {
       if (a.surgery_date && a.surgery_date >= startDate && a.surgery_date <= endDate) {
         revenue += Number(a.revenue || 0); cases++;
+        // Công nợ khách chưa trả của ca mổ tháng này: CHỈ trừ vào lợi nhuận (không đụng dòng tiền). Khách trả xong -> tự cộng lại.
+        const pay = Array.isArray(a.pay) ? a.pay[0] : a.pay;
+        if (pay?.status === 'debt') { debt += Number(pay.debt_amount || 0); debtCount++; }
         // Ca mổ tháng này đã cọc từ trước (kể cả cọc tháng trước) -> đối trừ khỏi thực thu tháng này
         if (Number(a.deposit_amount || 0) > 0) { cocOffset += Number(a.deposit_amount || 0); cocOffsetCount++; }
       }
@@ -62,7 +65,7 @@ export default function PLPage() {
     const labor = (prRes.data || []).reduce((s, x) => s + (Number(x.net_salary || 0) - Number(x.unpaid_advance || 0)), 0);
     const cocRev = (cocRes.data || []).reduce((s2, c) => s2 + Number(c.deposit_amount || 0), 0);
     const productRev = (psRes.data || []).reduce((s2, x) => s2 + Number(x.amount || 0), 0);
-    setD({ revenue, ads, hospitalFee, expenses, materials, labor, cases, cocRev, cocCount: (cocRes.data || []).length, cocOffset, cocOffsetCount, productRev, productCount: (psRes.data || []).length });
+    setD({ revenue, ads, hospitalFee, expenses, materials, labor, cases, cocRev, cocCount: (cocRes.data || []).length, cocOffset, cocOffsetCount, productRev, productCount: (psRes.data || []).length, debt, debtCount });
     const allRisk = riskRes.data || [];
     const inMonth = allRisk.filter(r => r.date >= startDate && r.date <= endDate);
     setRisk({
@@ -85,8 +88,9 @@ export default function PLPage() {
   const riskNet = risk.monthDep - risk.monthWit; // trích ròng trong tháng
   const totalCost = d.ads + d.hospitalFee + d.expenses + d.materials + d.labor + riskNet;
   const totalRev = d.revenue + d.productRev;   // ca mổ + bán sản phẩm
-  const profit = totalRev - totalCost;
-  const margin = totalRev > 0 ? (profit / totalRev * 100) : 0;
+  const collected = totalRev - d.debt;         // trừ công nợ khách chưa trả
+  const profit = collected - totalCost;
+  const margin = collected > 0 ? (profit / collected * 100) : 0;
   const perCase = d.cases > 0 ? profit / d.cases : 0;
 
   const costRows = [
@@ -174,6 +178,7 @@ export default function PLPage() {
                 <div className="e-metric-label">Doanh thu</div>
                 <div className="e-metric-value max-lg:text-[17px]">{fmt(totalRev)}</div>
                 {d.productRev > 0 && <div className="text-[11.5px] text-slate-400">gồm bán SP {fmt(d.productRev)}</div>}
+                {d.debt > 0 && <div className="text-[12px] text-warning-600 tabular-nums">Công nợ chưa thu −{fmt(d.debt)} · {d.debtCount} khách</div>}
               </div>
             </div>
             <div className="e-metric max-lg:flex-col max-lg:items-start max-lg:gap-2 max-lg:p-3.5">
@@ -253,10 +258,10 @@ export default function PLPage() {
 
           <details className="lg:hidden e-subtle px-3.5 py-3 text-[13px] text-slate-500 leading-relaxed group">
             <summary className="list-none flex items-center justify-between font-semibold text-slate-700 cursor-pointer">Cách tính lợi nhuận &amp; dòng tiền <ChevronRight className="w-4 h-4 text-slate-400 transition group-open:rotate-90" /></summary>
-            <div className="mt-2">Doanh thu = tổng doanh thu các ca đã mổ trong tháng (đã gồm upsale). Chi phí = quảng cáo + viện phí + vật tư nhập kho + chi khác (phiếu chi đã duyệt) + lương &amp; hoa hồng + trích quỹ rủi ro. <b>Lợi nhuận = Doanh thu − Tổng chi phí.</b> Tạm ứng chi hộ &amp; ứng lương không tính là chi phí. Thực thu ca mổ = Doanh thu ca mổ − cọc đã thu trước của chính các ca đó; lợi nhuận vẫn tính trên doanh thu ca mổ.</div>
+            <div className="mt-2">Doanh thu = tổng doanh thu các ca đã mổ trong tháng (đã gồm upsale). Chi phí = quảng cáo + viện phí + vật tư nhập kho + chi khác (phiếu chi đã duyệt) + lương &amp; hoa hồng + trích quỹ rủi ro. <b>Lợi nhuận = Doanh thu − Công nợ chưa thu − Tổng chi phí.</b> Tạm ứng chi hộ &amp; ứng lương không tính là chi phí. Thực thu ca mổ = Doanh thu ca mổ − cọc đã thu trước của chính các ca đó; lợi nhuận vẫn tính trên doanh thu ca mổ.</div>
           </details>
           <p className="hidden lg:block e-subtle p-3.5 text-[12.5px] text-slate-500 leading-relaxed">
-            <b>Cách tính:</b> Doanh thu = tổng doanh thu các ca đã mổ trong tháng (đã gồm upsale). Chi phí gồm: quảng cáo (đã tiêu) + viện phí + <b>vật tư nhập kho</b> + chi khác (phiếu chi đã duyệt) + lương &amp; hoa hồng + <b>trích quỹ rủi ro</b> (trích − rút trong tháng). <b>Lợi nhuận = Doanh thu − Tổng chi phí.</b> Tạm ứng chi hộ &amp; ứng lương (khoản cho vay) không tính là chi phí. <b>Tiền cọc (dòng tiền):</b> DT cọc thu trong tháng = mọi khoản cọc thu về theo ngày cọc (kể cả khách sau này đã mổ). Khi khách lên ca mổ, doanh thu ca mổ ghi ĐỦ giá dịch vụ, nên <b>Thực thu ca mổ = Doanh thu ca mổ − phần cọc đã thu trước của chính các ca đó</b> (VD: cọc 20tr tháng 6, mổ 80tr tháng 7 → tháng 6 thực về 20tr, tháng 7 thực về 60tr). Lợi nhuận vẫn tính trên Doanh thu ca mổ (giá trị dịch vụ), không tính trên dòng tiền.
+            <b>Cách tính:</b> Doanh thu = tổng doanh thu các ca đã mổ trong tháng (đã gồm upsale). Chi phí gồm: quảng cáo (đã tiêu) + viện phí + <b>vật tư nhập kho</b> + chi khác (phiếu chi đã duyệt) + lương &amp; hoa hồng + <b>trích quỹ rủi ro</b> (trích − rút trong tháng). <b>Lợi nhuận = Doanh thu − Công nợ chưa thu − Tổng chi phí.</b> Tạm ứng chi hộ &amp; ứng lương (khoản cho vay) không tính là chi phí. <b>Tiền cọc (dòng tiền):</b> DT cọc thu trong tháng = mọi khoản cọc thu về theo ngày cọc (kể cả khách sau này đã mổ). Khi khách lên ca mổ, doanh thu ca mổ ghi ĐỦ giá dịch vụ, nên <b>Thực thu ca mổ = Doanh thu ca mổ − phần cọc đã thu trước của chính các ca đó</b> (VD: cọc 20tr tháng 6, mổ 80tr tháng 7 → tháng 6 thực về 20tr, tháng 7 thực về 60tr). Lợi nhuận vẫn tính trên Doanh thu ca mổ (giá trị dịch vụ), không tính trên dòng tiền.
           </p>
         </>
       ) : (

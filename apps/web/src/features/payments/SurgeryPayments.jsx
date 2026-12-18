@@ -4,7 +4,7 @@
 //   <PaymentModal>      : Kế toán / Admin xác nhận đủ hoặc ghi công nợ + ngày trả dự kiến (kèm lịch sử)
 //   <DebtPanel>         : tab "Công nợ" trong Doanh thu (sale chỉ thấy khách của mình — RLS)
 //   <AppointmentPayment>: dòng thanh toán trong Hồ sơ 360
-// Máy chủ: supabase/surgery_payments.sql (RPC confirm_surgery_payment, nhắc sale 7 ngày / lần)
+// Máy chủ: supabase/surgery_payments.sql (RPC confirm_surgery_payment), debt_reminder_group.sql (nhắc nhóm Telegram 3 ngày / lần)
 // ============================================================
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -94,7 +94,7 @@ export function PaymentModal({ appt, onClose, onSaved }) {
           )}
           <label className="block"><span className="e-label">Ghi chú</span>
             <textarea rows={2} value={f.note} onChange={e => setF(p => ({ ...p, note: e.target.value }))} className="e-textarea resize-none max-lg:!text-[16px]" placeholder="VD: khách chuyển khoản phần còn lại khi cắt chỉ" /></label>
-          {f.status === 'debt' && <p className="text-[12.5px] text-slate-500">Sale phụ trách được nhắc 7 ngày một lần đến khi khách trả đủ. Khách trả bớt thì sửa lại số còn nợ.</p>}
+          {f.status === 'debt' && <p className="text-[12.5px] text-slate-500">Sale phụ trách được nhắc 3 ngày một lần trong nhóm Telegram đến khi khách trả đủ. Khách trả bớt thì sửa lại số còn nợ.</p>}
           {logs.length > 0 && (
             <div>
               <div className="e-caption mb-1.5">Lịch sử xác nhận</div>
