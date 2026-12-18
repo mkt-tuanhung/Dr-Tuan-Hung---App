@@ -5,12 +5,14 @@ import { useRealtimeReload } from '@/hooks/useRealtimeReload';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext.jsx';
 import { BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, Tooltip as RechartsTooltip, ResponsiveContainer, CartesianGrid, Legend } from 'recharts';
+import { DebtPanel, PaymentBadge, PaymentModal, canConfirmPayment } from '@/features/payments/SurgeryPayments.jsx';
+import { takePendingFocus } from '@/lib/notif';
 import { ServiceItemsEditor, ServiceItemsList } from '@/components/ServiceItems.jsx';
 import { finalItemsOf, finalChange, finalError, sumItems, legacyOf } from '@/lib/serviceItems';
 import FinanceRevenueSummary from '@/components/FinanceRevenueSummary.jsx';
 import FinanceAdsSummary from '@/components/FinanceAdsSummary.jsx';
 import FinanceHospitalFeeSummary from '@/components/FinanceHospitalFeeSummary.jsx';
-import { Banknote, Wallet, Users, TrendingUp, Calendar as CalendarIcon, Filter, Search, X, Upload, Download, Pencil, Trash2, ChevronLeft, ChevronRight, CircleDollarSign, Undo2, PiggyBank, ReceiptText, Plus, Phone, StickyNote } from 'lucide-react';
+import { Banknote, Wallet, Users, TrendingUp, Calendar as CalendarIcon, Filter, Search, X, Upload, Download, Pencil, Trash2, ChevronLeft, ChevronRight, CircleDollarSign, Undo2, PiggyBank, ReceiptText, Plus, Phone, StickyNote, HandCoins } from 'lucide-react';
 import { vnToday } from '@/lib/vnTime';
 import { CustomerName } from '@/features/crm/Customer360.jsx';
 
@@ -56,6 +58,16 @@ const FinanceManagementPage = () => {
   const { profile } = useAuth();
   const canViewAds = CAN_VIEW_ADS.includes(profile?.role);
   const [activeTab, setActiveTab] = useState('revenue');
+  const canConfirmPay = canConfirmPayment(profile);
+  const [payFor, setPayFor] = useState(null);   // ca đang xác nhận thanh toán
+  // Mở từ thông báo nhắc nợ (link finance#cong_no) -> vào thẳng tab Công nợ
+  useEffect(() => {
+    const go = (f) => { if (f?.id === 'cong_no') setActiveTab('debts'); };
+    go(takePendingFocus('finance'));
+    const onFocus = (e) => { if (e.detail?.tab === 'finance') { takePendingFocus('finance'); go(e.detail); } };
+    window.addEventListener('FOCUS_ITEM', onFocus);
+    return () => window.removeEventListener('FOCUS_ITEM', onFocus);
+  }, []);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [month, setMonth] = useState(new Date().getMonth() + 1);
@@ -110,7 +122,7 @@ const FinanceManagementPage = () => {
     const base = () => {
       let q = supabase
         .from('customer_appointments')
-        .select('*, profiles!customer_appointments_created_by_fkey(full_name)')
+        .select('*, profiles!customer_appointments_created_by_fkey(full_name), pay:surgery_payments(*)')
         .eq('status', 'phau_thuat');
       if (!canSeeAll && profile?.id) {
         q = q.or(`telesale_id.eq.${profile.id},telesale_id_2.eq.${profile.id},sale_id.eq.${profile.id}`);
@@ -402,6 +414,9 @@ const FinanceManagementPage = () => {
           <button onClick={() => setActiveTab('revenue')} className={`e-tab ${activeTab === 'revenue' ? 'e-tab-active' : ''}`}>
             <Banknote /> Doanh Thu
           </button>
+          <button onClick={() => setActiveTab('debts')} className={`e-tab ${activeTab === 'debts' ? 'e-tab-active' : ''}`}>
+            <HandCoins /> Công nợ
+          </button>
           {canViewAds && (
             <button onClick={() => setActiveTab('expenses')} className={`e-tab ${activeTab === 'expenses' ? 'e-tab-active' : ''}`}>
               <Wallet /> Tài chính
@@ -409,6 +424,17 @@ const FinanceManagementPage = () => {
           )}
         </div>
       </div>
+
+      {activeTab === 'debts' && (
+        <DebtPanel month={month} year={year} monthPicker={(
+          <div className="flex items-center gap-1 shrink-0">
+            <button type="button" onClick={() => shiftMonth(-1)} aria-label="Tháng trước" className="e-icon-btn w-9 h-9"><ChevronLeft className="w-4 h-4" /></button>
+            <span className="text-[13.5px] font-semibold tabular-nums px-1">Tháng {month}/{year}</span>
+            <button type="button" onClick={() => shiftMonth(1)} aria-label="Tháng sau" className="e-icon-btn w-9 h-9"><ChevronRight className="w-4 h-4" /></button>
+          </div>
+        )} />
+      )}
+      {payFor && <PaymentModal appt={payFor} onClose={() => setPayFor(null)} onSaved={() => { setPayFor(null); loadData(); }} />}
 
       {activeTab === 'revenue' && (
         <div className="flex flex-col gap-4">
@@ -749,7 +775,9 @@ const FinanceManagementPage = () => {
                         </td>
                         <td><span className="e-badge e-badge-sm e-tone-neutral">{r.customer_source || 'Khác'}</span></td>
                         <td className="whitespace-nowrap">{r.customer_type || 'Mới'}</td>
-                        <td className="num whitespace-nowrap font-semibold !text-teal-700">{fmt(r.revenue || 0)}</td>
+                        <td className="num whitespace-nowrap font-semibold !text-teal-700">{fmt(r.revenue || 0)}
+                          <div className="mt-1 font-normal">{canConfirmPay ? <button type="button" onClick={() => setPayFor(r)} title="Xác nhận thanh toán" className="rounded-full hover:ring-2 hover:ring-teal-200"><PaymentBadge pay={r.pay} revenue={r.revenue} /></button> : <PaymentBadge pay={r.pay} revenue={r.revenue} />}</div>
+                        </td>
                         <td className="num whitespace-nowrap">{fmt(r.upsale_revenue || 0)}</td>
                         <td className="whitespace-nowrap">
                           {(profile?.role === 'admin' || profile?.role === 'marketing') && (
@@ -817,6 +845,8 @@ const FinanceManagementPage = () => {
               <div className="min-w-0"><div className="text-[12px] text-teal-800/70">Doanh thu tổng</div><div className="text-[20px] font-bold text-teal-800 tabular-nums truncate">{fmt(sheet.revenue || 0)}</div></div>
               <div className="min-w-0"><div className="text-[12px] text-teal-800/70">Upsale</div><div className="text-[17px] font-bold text-slate-800 tabular-nums truncate">{fmt(sheet.upsale_revenue || 0)}</div></div>
             </div>
+            <div className="mt-3 flex items-center justify-between gap-2"><PaymentBadge pay={sheet.pay} revenue={sheet.revenue} />
+              {canConfirmPay && <button type="button" onClick={() => { const r = sheet; setSheet(null); setPayFor(r); }} className="e-btn e-btn-outline h-11">Xác nhận thanh toán</button>}</div>
             <ServiceItemsList className="e-subtle mt-3 px-3.5 py-3" items={sheet.service_items_final} totalLabel="Doanh thu" />
             <div className="e-subtle mt-3 divide-y divide-slate-100">
               <div className="flex items-start gap-3 px-3.5 py-3"><ReceiptText className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" /><span className="text-[13px] text-slate-500 w-24 shrink-0">Dịch vụ</span><span className="text-[14px] font-semibold text-slate-800 min-w-0 break-words">{sheet.service || 'N/A'}</span></div>
