@@ -5,6 +5,8 @@ import { useStaff } from '@/features/crm/C360Editors.jsx';
 import { supabase } from '@/lib/supabaseClient';
 import { formatPersonName } from '@/lib/nameCase';
 import { useAuth } from '@/contexts/AuthContext.jsx';
+import { ServiceItemsEditor, ServiceItemsList } from '@/components/ServiceItems.jsx';
+import { canPriceServices, expectedPatch, itemsError, itemsText } from '@/lib/serviceItems';
 import { toast } from 'sonner';
 import { useRealtimeReload } from '@/hooks/useRealtimeReload';
 import { parseCSV, downloadCsv } from '@/lib/csv';
@@ -1344,7 +1346,7 @@ const CustomerProfile = ({ row, me, staff, teleStaff = [], canWrite, canAssign, 
 
   // ===== Chỉ số 360° =====
   const mainAppts = appts.filter(a => !isRecheckAppt(a));
-  const revenue = appts.filter(a => a.status === 'phau_thuat').reduce((s, a) => s + Number(a.revenue || 0) + Number(a.upsale_revenue || 0), 0);
+  const revenue = appts.filter(a => a.status === 'phau_thuat').reduce((s, a) => s + Number(a.revenue || 0), 0);   // revenue đã gồm upsale
   const deposit = appts.filter(a => ['coc', 'phau_thuat'].includes(a.status)).reduce((s, a) => s + Number(a.deposit_amount || 0), 0);
   const surgeries = appts.filter(a => a.status === 'phau_thuat').length;
   const contactDays = daysSince(row.last_contact_at);
@@ -1591,7 +1593,7 @@ const CustomerProfile = ({ row, me, staff, teleStaff = [], canWrite, canAssign, 
                         <div className="text-[13.5px] font-semibold text-slate-900 truncate">{a.service || 'Dịch vụ'}</div>
                         <div className="text-[12px] text-slate-500 truncate">{fmtDay(a.surgery_date || a.appointment_date)}{a.sale?.full_name ? ` · ${a.sale.full_name}` : ''}{a.post_op_status ? ` · Hậu phẫu: ${a.post_op_status}` : ''}</div>
                       </div>
-                      <span className="text-[13px] font-bold text-slate-900 tabular-nums shrink-0">{fmtMoney(Number(a.revenue || 0) + Number(a.upsale_revenue || 0))}</span>
+                      <span className="text-[13px] font-bold text-slate-900 tabular-nums shrink-0">{fmtMoney(a.revenue)}</span>
                     </div>
                   ))}
                 </div>
@@ -1804,10 +1806,11 @@ const CustomerProfile = ({ row, me, staff, teleStaff = [], canWrite, canAssign, 
                         <span className={`shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-full ${pill.cls}`}>{pill.label}</span>
                       </div>
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-3">
-                        {[['Bill dự kiến', fmtMoney(a.expected_bill)], ['Đã cọc', fmtMoney(a.deposit_amount)], ['Doanh thu', fmtMoney(Number(a.revenue || 0) + Number(a.upsale_revenue || 0))], ['Ngày mổ', a.surgery_date ? fmtDay(a.surgery_date) : a.status === 'coc' ? surgeryPlanLabel(a) : fmtDay(a.expected_surgery_date)]].map(([k, v]) => (
+                        {[['Bill dự kiến', fmtMoney(a.expected_bill)], ['Đã cọc', fmtMoney(a.deposit_amount)], ['Doanh thu', fmtMoney(a.revenue)], ['Ngày mổ', a.surgery_date ? fmtDay(a.surgery_date) : a.status === 'coc' ? surgeryPlanLabel(a) : fmtDay(a.expected_surgery_date)]].map(([k, v]) => (
                           <div key={k} className="rounded-xl bg-slate-50 px-3 py-2"><div className="text-[11px] text-slate-400">{k}</div><div className="text-[13px] font-semibold text-slate-800 tabular-nums">{v}</div></div>
                         ))}
                       </div>
+                      <ServiceItemsList className="mt-3" items={a.service_items_final?.length ? a.service_items_final : a.service_items} totalLabel={a.service_items_final?.length ? 'Đã chốt' : 'Dự kiến'} />
                       {a.post_op_status && <div className="mt-2 text-[12.5px] font-semibold text-teal-700 bg-teal-50 rounded-lg px-3 py-1.5">Hậu phẫu: {a.post_op_status}</div>}
                     </div>
                   );
@@ -2874,8 +2877,8 @@ const CreateApptModal = ({ row, me, defaultNotes = '', onClose, onCreated }) => 
   const [f, setF] = useState({
     appointment_date: today, appointment_time: '09:00',
     customer_name: row.customer_name || '', phone: row.phone || '',
-    service: '', service_group: 'Hàm mặt', surgery_type: 'Tiểu phẫu',
-    test_status: 'Chưa xét nghiệm', expected_bill: '', deposit_amount: '',
+    items: [], service_group: 'Hàm mặt', surgery_type: 'Tiểu phẫu',
+    test_status: 'Chưa xét nghiệm', deposit_amount: '',
     customer_source: /giới thiệu|gioi thieu|referral/i.test(row.source || '') ? 'Referral' : /khách cũ|cskh/i.test(row.source || '') ? 'CSKH' : 'Ads',
     customer_type: /khách cũ/i.test(row.source || '') ? 'Cũ' : 'Mới',
     telesale_id: row.telesale_id || '', telesale_id_2: '', sale_id: '',
@@ -2894,13 +2897,15 @@ const CreateApptModal = ({ row, me, defaultNotes = '', onClose, onCreated }) => 
 
   const save = async () => {
     if (!f.customer_name.trim() || !f.appointment_date) return toast.error('Cần Tên khách và Ngày hẹn');
+    const svcErr = f.items.length ? itemsError(f.items) : null;
+    if (svcErr) return toast.error(svcErr);
     setSaving(true);
     const { error } = await supabase.from('customer_appointments').insert({
       customer_name: f.customer_name.trim(), phone: f.phone.trim() || null,
       appointment_date: f.appointment_date, appointment_time: f.appointment_time,
-      service: f.service || null, service_group: f.service_group, surgery_type: f.surgery_type,
+      ...expectedPatch(f.items, 0), service_group: f.service_group, surgery_type: f.surgery_type,
       test_status: f.test_status,
-      expected_bill: Number(f.expected_bill) || 0, deposit_amount: Number(f.deposit_amount) || 0,
+      deposit_amount: Number(f.deposit_amount) || 0,
       telesale_id: f.telesale_id || null, telesale_id_2: f.telesale_id_2 || null, sale_id: f.sale_id || null,
       social_link: f.social_link || '', notes: f.notes || null,
       customer_source: f.customer_source, customer_type: f.customer_type,
@@ -2913,7 +2918,7 @@ const CreateApptModal = ({ row, me, defaultNotes = '', onClose, onCreated }) => 
       const when = `${String(f.appointment_time || '').slice(0, 5)} ${f.appointment_date.split('-').reverse().join('/')}`;
       await supabase.from('marketing_activities').insert({
         data_id: row.id, phone: row.phone, type: 'care', created_by: me.id,
-        content: `📅 Đã đẩy lên LỊCH HẸN: ${when}${f.service ? ' · ' + f.service : ''}`,
+        content: `📅 Đã đẩy lên LỊCH HẸN: ${when}${f.items.length ? ' · ' + itemsText(f.items) : ''}`,
       });
       const upd = { last_contact_at: new Date().toISOString() };
       if (['tiep_can', 'nong', 'tiem_nang', 'chot_fail', 'mat'].includes(row.status)) upd.status = 'da_hen_lich';
@@ -2959,7 +2964,7 @@ const CreateApptModal = ({ row, me, defaultNotes = '', onClose, onCreated }) => 
           </div>
 
           <div className="text-[11px] font-bold text-teal-700 uppercase tracking-wider border-b pb-1.5 mb-3 mt-2">Chi tiết dịch vụ</div>
-          <Field label="Dịch vụ"><input value={f.service} onChange={e => set('service', e.target.value)} placeholder="VD: Gọt hàm, nâng mũi…" className={inp} /></Field>
+          <div className="mb-4"><ServiceItemsEditor items={f.items} onChange={items => set('items', items)} canPrice={canPriceServices(me)} /></div>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Nhóm dịch vụ">
               <select value={f.service_group} onChange={e => set('service_group', e.target.value)} className={inp}>
@@ -2978,10 +2983,6 @@ const CreateApptModal = ({ row, me, defaultNotes = '', onClose, onCreated }) => 
                 <option>Chưa xét nghiệm</option><option>Đã xét nghiệm</option><option>Không cần</option>
               </select>
             </Field>
-            <div />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Bill dự kiến (VNĐ)"><input type="number" inputMode="numeric" value={f.expected_bill} onChange={e => set('expected_bill', e.target.value)} placeholder="0" className={inp} /></Field>
             <Field label="Đã cọc (VNĐ)"><input type="number" inputMode="numeric" value={f.deposit_amount} onChange={e => set('deposit_amount', e.target.value)} placeholder="0" className={inp} /></Field>
           </div>
 

@@ -12,6 +12,8 @@ import { X, Save, AlertTriangle } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabaseClient';
 import { formatPersonName } from '@/lib/nameCase';
+import { ServiceItemsEditor } from '@/components/ServiceItems.jsx';
+import { cleanItems, expectedItemsOf, finalItemsOf, expectedPatch, finalPatch, itemsError, isRecheckText, sumItems, legacyOf, legacyBill } from '@/lib/serviceItems';
 import { SERVICE_GROUPS } from '@/features/crm/customerFilters.jsx';
 import { JOURNEY as SURGERY_JOURNEY } from '@/features/appointments/journey.jsx';
 
@@ -27,14 +29,14 @@ const APPT_SECTIONS = [
     { key: 'appointment_date', label: 'Ngày hẹn', type: 'date', required: true },
     { key: 'appointment_time', label: 'Giờ hẹn', type: 'time' },
     { key: 'status', label: 'Trạng thái', type: 'select', options: opts(STATUS_OPTS), required: true },
-    { key: 'service', label: 'Dịch vụ', type: 'text', span: 2 },
+    { key: 'service', label: 'Dịch vụ', type: 'text', span: 2, when: (row) => isRecheckText(row.service) },
+    { key: 'service_items', label: 'Dịch vụ dự kiến', type: 'services', span: 2, when: (row) => !isRecheckText(row.service) },
     { key: 'used_service', label: 'Dịch vụ đã sử dụng (tái khám)', type: 'text', span: 2 },
     { key: 'service_group', label: 'Nhóm dịch vụ', type: 'select', options: opts(SERVICE_GROUPS) },
     { key: 'surgery_type', label: 'Loại phẫu thuật', type: 'select', options: opts(['Tiểu phẫu', 'Đại phẫu']) },
     { key: 'customer_source', label: 'Nguồn khách', type: 'text' },
     { key: 'customer_type', label: 'Tệp khách', type: 'select', options: opts(['Mới', 'Cũ']) },
     { key: 'test_status', label: 'Xét nghiệm', type: 'text' },
-    { key: 'expected_bill', label: 'Bill dự kiến (đ)', type: 'number' },
     { key: 'social_link', label: 'Link tham khảo', type: 'text', span: 2 },
     { key: 'notes', label: 'Ghi chú', type: 'textarea', span: 2 },
   ] },
@@ -52,8 +54,7 @@ const APPT_SECTIONS = [
   { title: 'Phẫu thuật', fields: [
     { key: 'surgery_date', label: 'Ngày mổ', type: 'date' },
     { key: 'surgery_time', label: 'Giờ mổ', type: 'time' },
-    { key: 'revenue', label: 'Doanh thu (đ)', type: 'number' },
-    { key: 'upsale_revenue', label: 'Upsale (đ)', type: 'number' },
+    { key: 'service_items_final', label: 'Dịch vụ đã chốt', type: 'services', final: true, span: 2, when: (row, form) => !isRecheckText(row.service) && (form ? form.status : row.status) === 'phau_thuat' },
     { key: 'hospital_fee', label: 'Viện phí (đ)', type: 'number' },
     { key: 'journey_status', label: 'Hành trình', type: 'select', options: Object.entries(SURGERY_JOURNEY).map(([v, j]) => ({ value: v, label: j.label })) },
     { key: 'bac_si_id', label: 'Bác sĩ', type: 'staff' },
@@ -107,7 +108,8 @@ const toLocalVN = (iso) => { // ISO -> 'YYYY-MM-DDTHH:mm' giờ Việt Nam
   const v = new Date(d.getTime() + 7 * 3600e3);
   return `${v.getUTCFullYear()}-${pad(v.getUTCMonth() + 1)}-${pad(v.getUTCDate())}T${pad(v.getUTCHours())}:${pad(v.getUTCMinutes())}`;
 };
-const toInput = (f, v) => {
+const toInput = (f, v, row) => {
+  if (f.type === 'services') return f.final ? finalItemsOf(row) : expectedItemsOf(row);
   if (f.type === 'staff_multi') return Array.isArray(v) ? [...v] : [];
   if (v == null) return '';
   if (f.type === 'date') return String(v).slice(0, 10);
@@ -193,7 +195,11 @@ function StaffMulti({ value, onChange, staff, roles }) {
   );
 }
 
-function FieldInput({ f, value, onChange, staff, current }) {
+function FieldInput({ f, value, onChange, staff, current, row }) {
+  if (f.type === 'services') return (
+    <ServiceItemsEditor items={value || []} onChange={onChange} final={f.final} label={f.label}
+      {...(f.final ? { expectedTotal: sumItems(row.service_items), ...legacyOf(row) } : { legacyTotal: legacyBill(row) })} />
+  );
   const cls = 'e-input max-lg:!h-11 max-lg:!text-[16px]';
   if (f.type === 'staff_multi') return <StaffMulti value={value} onChange={onChange} staff={staff} roles={f.roles} />;
   if (f.type === 'staff' && f.roles?.length) {
@@ -231,18 +237,25 @@ function FieldInput({ f, value, onChange, staff, current }) {
 
 function FormEditor({ title, subtitle, row, sections, onClose, onSave, note }) {
   const staff = useStaff();
-  const shown = useMemo(() => sections.map(s => ({ ...s, fields: s.fields.filter(f => f.key in (row || {})) })).filter(s => s.fields.length), [sections, row]);
-  const initial = useMemo(() => Object.fromEntries(shown.flatMap(s => s.fields).map(f => [f.key, toInput(f, row[f.key])])), [shown, row]);
+  const shown = useMemo(() => sections.map(s => ({ ...s, fields: s.fields.filter(f => f.key in (row || {}) && (f.type === 'services' ? f.final || f.when(row) : !f.when || f.when(row))) })).filter(s => s.fields.length), [sections, row]);
+  const initial = useMemo(() => Object.fromEntries(shown.flatMap(s => s.fields).map(f => [f.key, toInput(f, row[f.key], row)])), [shown, row]);
   const [form, setForm] = useState(initial);
   const [busy, setBusy] = useState(false);
-  const fields = shown.flatMap(s => s.fields);
-  const changed = fields.filter(f => String(form[f.key] ?? '') !== String(initial[f.key] ?? ''));   // mảng: so theo 'a,b'
+  const fields = shown.flatMap(s => s.fields).filter(f => !f.when || f.when(row, form));   // ô dịch vụ chốt chỉ có khi trạng thái = Phẫu thuật
+  const cmp = (f, v) => (f.type === 'services' ? JSON.stringify(cleanItems(v)) : String(v ?? ''));   // mảng nhân sự: so theo 'a,b'
+  const before = (f) => (f.final && row.status !== 'phau_thuat' ? [] : initial[f.key]);   // vừa chuyển sang Phẫu thuật: thẻ chốt luôn phải lưu
+  const changed = fields.filter(f => cmp(f, form[f.key]) !== cmp(f, before(f)));
 
   const save = async () => {
     const miss = fields.find(f => f.required && !String(form[f.key] || '').trim());
     if (miss) { toast.error(`Chưa nhập ${miss.label}`); return; }
     if (!changed.length) { onClose(); return; }
-    const patch = Object.fromEntries(changed.map(f => [f.key, fromInput(f, form[f.key])]));
+    const svcErr = changed.filter(f => f.type === 'services').map(f => (f.final || form[f.key].length ? itemsError(form[f.key], f) : null)).find(Boolean);
+    if (svcErr) { toast.error(svcErr); return; }
+    const patch = {};
+    changed.forEach(f => Object.assign(patch, f.type !== 'services' ? { [f.key]: fromInput(f, form[f.key]) } : f.final ? finalPatch(form[f.key]) : expectedPatch(form[f.key])));
+    // Đã chốt phẫu thuật: tên dịch vụ đi theo thẻ chốt, sửa thẻ dự kiến không đổi tên
+    if ('service_items' in patch && !('service_items_final' in patch) && row.service_items_final?.length) delete patch.service;
     setBusy(true);
     try { await onSave(patch); } finally { setBusy(false); }
   };
@@ -260,12 +273,14 @@ function FormEditor({ title, subtitle, row, sections, onClose, onSave, note }) {
           <section key={s.title}>
             <div className="e-caption mb-2">{s.title}</div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-3">
-              {s.fields.map(f => (
+              {s.fields.filter(f => fields.includes(f)).map(f => (f.type === 'services' ? (
+                <div key={f.key} className="sm:col-span-2"><FieldInput f={f} value={form[f.key]} row={row} onChange={v => setForm(p => ({ ...p, [f.key]: v }))} /></div>
+              ) : (
                 <label key={f.key} className={`block ${f.span === 2 ? 'sm:col-span-2' : ''}`}>
                   <span className="e-label">{f.label}{f.required && <span className="text-danger-500"> *</span>}</span>
                   <FieldInput f={f} value={form[f.key] ?? ''} current={row[f.key]} staff={staff} onChange={v => setForm(p => ({ ...p, [f.key]: v }))} />
                 </label>
-              ))}
+              )))}
             </div>
           </section>
         ))}

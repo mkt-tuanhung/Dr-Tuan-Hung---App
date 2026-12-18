@@ -22,6 +22,7 @@ import { APPT_TONE, isRecheck } from '@/features/appointments/calendarUtils';
 import { useAuth } from '@/contexts/AuthContext.jsx';
 import { isSaleOffline } from '@/lib/phoneMask';
 import C360Pipeline from './C360Pipeline.jsx';
+import { ServiceItemsList } from '@/components/ServiceItems.jsx';
 import { EditApptModal, EditLeadModal, EditCustomerModal, EditTeamModal, useStaff } from './C360Editors.jsx';
 import C360Team from './C360Team.jsx';
 
@@ -119,7 +120,7 @@ function buildTimeline(d, lead, appts, who, staff = [], sales = []) {
     ev.push({ at: a.appointment_date || a.created_at, icon: CalendarDays, tone: 'e-tone-brand', dept: isRecheck(a) ? 'dieu_duong' : 'lich_hen', title: `${isRecheck(a) ? 'Tái khám' : 'Lịch hẹn tư vấn'} · ${a.service || 'chưa rõ dịch vụ'}`, sub: [apptTone(a).label, a.sale_id ? `Sale ${who(a.sale_id)}` : null].filter(Boolean).join(' · ') });
     if (a.deposit_date || Number(a.deposit_amount) > 0) ev.push({ at: a.deposit_date || a.appointment_date, icon: HandCoins, tone: 'e-tone-lavender', dept: 'sale_offline', title: `Đặt cọc ${money(a.deposit_amount)}`, sub: a.service });
     if (a.bong_date) ev.push({ at: a.bong_date, icon: UserX, tone: 'e-tone-danger', dept: 'sale_offline', title: 'Khách bong', sub: [a.bong_reason && `Lý do: ${a.bong_reason}`, a.service].filter(Boolean).join(' · ') });
-    if (a.status === 'phau_thuat') ev.push({ at: a.surgery_date || a.appointment_date, icon: Activity, tone: 'e-tone-success', dept: 'bac_si', title: `Phẫu thuật · ${a.surgery_type || a.service || ''}`, sub: [a.bac_si_id ? `BS ${who(a.bac_si_id)}` : null, Number(a.revenue) ? money(Number(a.revenue) + Number(a.upsale_revenue || 0)) : null].filter(Boolean).join(' · ') });
+    if (a.status === 'phau_thuat') ev.push({ at: a.surgery_date || a.appointment_date, icon: Activity, tone: 'e-tone-success', dept: 'bac_si', title: `Phẫu thuật · ${a.surgery_type || a.service || ''}`, sub: [a.bac_si_id ? `BS ${who(a.bac_si_id)}` : null, Number(a.revenue) ? money(a.revenue) : null].filter(Boolean).join(' · ') });
   });
   (d.recordings || []).forEach(r => ev.push({ at: r.created_at, icon: Mic, tone: 'e-tone-sky', dept: 'sale_offline', title: `Ghi âm tư vấn${r.ai_score != null ? ` · AI chấm ${r.ai_score}` : ''}`, sub: r.summary }));
   (d.reviews || []).forEach(r => ev.push({ at: r.submitted_at, icon: Smile, tone: 'e-tone-peach', dept: 'cskh', title: `Đánh giá ${r.milestone || ''}${r.csat_score != null ? ` · CSAT ${r.csat_score}` : ''}${r.nps_score != null ? ` · NPS ${r.nps_score}` : ''}`, sub: r.comment }));
@@ -165,7 +166,7 @@ function Customer360Drawer({ target, onClose, onRetarget }) {
   const name = lead?.customer_name || appts[0]?.customer_name || target?.name || 'Khách hàng';
 
   const surgeries = appts.filter(a => a.status === 'phau_thuat');
-  const spend = surgeries.reduce((s, a) => s + Number(a.revenue || 0) + Number(a.upsale_revenue || 0), 0);
+  const spend = surgeries.reduce((s, a) => s + Number(a.revenue || 0), 0);   // revenue đã gồm upsale
   const deposits = appts.reduce((s, a) => s + Number(a.deposit_amount || 0), 0);
   const since = [lead?.getfly_created_at, lead?.created_at, ...appts.map(a => a.created_at)].filter(Boolean).sort()[0];
   const csat = (d?.reviews || []).map(r => Number(r.csat_score)).filter(n => n > 0);
@@ -318,7 +319,7 @@ function Customer360Drawer({ target, onClose, onRetarget }) {
                 <tbody>
                   {appts.filter(hasMoney).map(a => (
                     <tr key={a.id}>
-                      <td><div className="font-medium text-slate-800">{a.service || '—'}</div><div className="text-[12px] text-slate-400">{day(a.surgery_date || a.deposit_date || a.appointment_date)}</div></td>
+                      <td>{a.service_items_final?.length ? <ServiceItemsList items={a.service_items_final} /> : <div className="font-medium text-slate-800">{a.service || '—'}</div>}<div className="text-[12px] text-slate-400">{day(a.surgery_date || a.deposit_date || a.appointment_date)}</div></td>
                       <td className="num">{Number(a.deposit_amount) ? money(a.deposit_amount) : '—'}</td>
                       <td className="num">{Number(a.revenue) ? money(a.revenue) : '—'}</td>
                       <td className="num">{Number(a.upsale_revenue) ? money(a.upsale_revenue) : '—'}</td>

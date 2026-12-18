@@ -11,22 +11,18 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { FilterSelect, SearchInput } from '@/components/ds';
+import { norm, splitServices } from '@/lib/serviceText';
 
 export const SERVICE_GROUPS = ['Hàm mặt', 'Body', 'Tiểu phẫu'];
 const NO_GROUP = '__none';
 
-export const norm = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '')
-  .replace(/[đĐ]/g, 'd').toLowerCase().replace(/\s+/g, ' ').trim();
+export { norm };
 const digits = (s) => String(s ?? '').replace(/\D/g, '');
 const phoneKey = (s) => { const d = digits(s); return d.startsWith('84') ? `0${d.slice(2)}` : d; };
 
 // Chữ dịch vụ của 1 dòng: bỏ tiền tố "[Tái khám]", gộp thêm "dịch vụ đã dùng" (lịch tái khám)
 export const serviceText = (r) => [String(r?.service || '').replace(/^\[Tái khám\]\s*/i, ''), r?.used_service]
   .filter(Boolean).join(' · ');
-const splitServices = (s) => String(s || '')
-  .split(/\s*[,;+/|·&]\s*|\s+-\s*|\s*-\s+|\s+và\s+/i)
-  .map(x => x.trim().replace(/^[-–.\s]+|[-–.\s]+$/g, ''))
-  .filter(x => x.length >= 2);
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 // Danh sách lựa chọn "Dịch vụ" lấy từ dữ liệu đang có, xếp theo số khách nhiều nhất

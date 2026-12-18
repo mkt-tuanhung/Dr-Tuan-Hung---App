@@ -10,6 +10,8 @@ import { toast } from 'sonner';
 import { Calendar, ArrowUpCircle, X, MessageCircle, AlertCircle, Phone, Plus, Upload, Loader2, ChevronLeft, ChevronRight, Users, Wallet, CalendarDays, Clock, Undo2, UserRound } from 'lucide-react';
 import ConsultButton from '@/components/ConsultButton.jsx';
 import MoneyInput from '@/components/MoneyInput.jsx';
+import { ServiceItemsEditor } from '@/components/ServiceItems.jsx';
+import { canPriceServices, finalItemsOf, expectedPatch, finalPatch, itemsError, sumItems, legacyOf } from '@/lib/serviceItems';
 import { phoneFor, isSaleOffline } from '@/lib/phoneMask';
 import { vnToday } from '@/lib/vnTime';
 import { Customer360Button, CustomerName } from '@/features/crm/Customer360.jsx';
@@ -23,7 +25,7 @@ const initials = (n) => (n || '?').trim().split(/\s+/).slice(-2).map(w => w[0]).
 const fmtTy = (n) => n >= 1e9 ? (n / 1e9).toFixed(2).replace(/\.?0+$/, '') + ' Tỷ' : n >= 1e6 ? Math.round(n / 1e6) + ' Tr' : new Intl.NumberFormat('vi-VN').format(n || 0) + 'đ';
 const EMPTY_COC = {
   customer_name: '', phone: '', deposit_amount: '', deposit_date: todayStr(),
-  expected_surgery_date: '', service: '', telesale_id: '', sale_id: '', notes: '',
+  expected_surgery_date: '', items: [], telesale_id: '', sale_id: '', notes: '',
 };
 
 const CARE_TABS = [
@@ -79,7 +81,7 @@ const KhachCocPage = ({ isNested = false }) => {
   const [bongForm, setBongForm] = useState({ notes: '' });
   const [refundForm, setRefundForm] = useState({ refund_amount: '', refund_date: '', notes: '' });
   const [surgeryForm, setSurgeryForm] = useState({
-    expected_surgery_date: '', surgery_time: '', revenue: '', upsale_revenue: '', service: '',
+    expected_surgery_date: '', surgery_time: '', items: [],
     service_group: 'Tiểu phẫu', surgery_type: 'Tiểu phẫu', customer_source: 'Ads', customer_type: 'Mới'
   });
 
@@ -154,7 +156,7 @@ const KhachCocPage = ({ isNested = false }) => {
         deposit_date: createForm.deposit_date,
         deposit_amount: Number(String(createForm.deposit_amount).replace(/\D/g, '')) || 0,
         expected_surgery_date: createForm.expected_surgery_date || null,
-        service: createForm.service || null,
+        ...expectedPatch(createForm.items),
         telesale_id: createForm.telesale_id || null,
         sale_id: createForm.sale_id || null,
         notes: createForm.notes || null,
@@ -231,6 +233,8 @@ const KhachCocPage = ({ isNested = false }) => {
 
   const handleSurgerySubmit = async (e) => {
     e.preventDefault();
+    const svcErr = itemsError(surgeryForm.items, { final: true });
+    if (svcErr) { toast.error(svcErr); return; }
     setSaving(true);
     let newConsult = [];
     try { newConsult = await uploadConsultFiles(consultFiles); } catch (err) { toast.error('Tải ảnh hồ sơ lỗi: ' + err.message); setSaving(false); return; }
@@ -240,9 +244,7 @@ const KhachCocPage = ({ isNested = false }) => {
         surgery_date: surgeryForm.expected_surgery_date,
         surgery_time: surgeryForm.surgery_time || null,
         expected_surgery_date: surgeryForm.expected_surgery_date,
-        revenue: surgeryForm.revenue,
-        upsale_revenue: surgeryForm.upsale_revenue || 0,
-        service: surgeryForm.service,
+        ...finalPatch(surgeryForm.items),   // thẻ dịch vụ đã chốt -> doanh thu, upsale
         service_group: surgeryForm.service_group,
         surgery_type: surgeryForm.surgery_type,
         customer_source: surgeryForm.customer_source,
@@ -268,7 +270,7 @@ const KhachCocPage = ({ isNested = false }) => {
     setSurgeryForm({
       expected_surgery_date: app.expected_surgery_date || vnToday(),
       surgery_time: app.surgery_time || '',
-      revenue: app.deposit_amount || '', upsale_revenue: '', service: app.service || '',
+      items: finalItemsOf(app),
       service_group: app.service_group || 'Tiểu phẫu',
       surgery_type: app.surgery_type || 'Tiểu phẫu',
       customer_source: app.customer_source || 'Ads',
@@ -593,10 +595,6 @@ const KhachCocPage = ({ isNested = false }) => {
                   <label className="e-label">Giờ phẫu thuật <span className="text-slate-400 font-normal">(nếu có)</span></label>
                   <input type="time" value={surgeryForm.surgery_time} onChange={e => setSurgeryForm({ ...surgeryForm, surgery_time: e.target.value })} className="e-input" />
                 </div>
-                <div>
-                  <label className="e-label">Dịch vụ thực tế làm</label>
-                  <input required type="text" value={surgeryForm.service} onChange={e => setSurgeryForm({ ...surgeryForm, service: e.target.value })} className="e-input" placeholder="Nâng mũi..." />
-                </div>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
@@ -632,16 +630,8 @@ const KhachCocPage = ({ isNested = false }) => {
                   </select>
                 </div>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label className="e-label">Doanh thu (VNĐ)</label>
-                  <MoneyInput required value={surgeryForm.revenue} onChange={v => setSurgeryForm({ ...surgeryForm, revenue: v })} className="e-input" placeholder="0" />
-                </div>
-                <div>
-                  <label className="e-label">Upsale (VNĐ)</label>
-                  <MoneyInput value={surgeryForm.upsale_revenue} onChange={v => setSurgeryForm({ ...surgeryForm, upsale_revenue: v })} className="e-input" placeholder="0" />
-                </div>
-              </div>
+              <ServiceItemsEditor final required items={surgeryForm.items} onChange={items => setSurgeryForm(p => ({ ...p, items }))}
+                canPrice={canPriceServices(profile)} expectedTotal={sumItems(selectedApp?.service_items)} {...legacyOf(selectedApp)} />
               <ConsultUpdateFields note={consultNote} onNote={setConsultNote} existing={selectedApp?.consult_image_urls || []} files={consultFiles} onFiles={setConsultFiles} />
             </div>
             <div className="e-modal-footer">
@@ -681,9 +671,8 @@ const KhachCocPage = ({ isNested = false }) => {
                   <label className="e-label">Lịch hẹn / PT dự kiến</label>
                   <input type="date" value={createForm.expected_surgery_date} onChange={e => setCreateForm(f => ({ ...f, expected_surgery_date: e.target.value }))} className="e-input" />
                 </div>
-                <div>
-                  <label className="e-label">Dịch vụ dự kiến</label>
-                  <input value={createForm.service} onChange={e => setCreateForm(f => ({ ...f, service: e.target.value }))} className="e-input" />
+                <div className="sm:col-span-2 md:col-span-2">
+                  <ServiceItemsEditor items={createForm.items} onChange={items => setCreateForm(f => ({ ...f, items }))} canPrice={canPriceServices(profile)} />
                 </div>
                 <div>
                   <label className="e-label">Telesale phụ trách</label>

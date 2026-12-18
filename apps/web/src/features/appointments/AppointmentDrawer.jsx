@@ -9,6 +9,7 @@ import { X, Phone, CalendarDays, Clock, Link as LinkIcon, User, Wallet, Receipt,
 import { toneOf, parseYMD, fmtDayTitle, timeToMin, minToTime, durationOf, isRecheck, fmtVND } from './calendarUtils';
 import { phoneFor, isSaleOffline } from '@/lib/phoneMask';
 import { JOURNEY, JourneyLabel } from './journey';
+import { ServiceItemsList } from '@/components/ServiceItems.jsx';
 import { Customer360Button, CustomerName } from '@/features/crm/Customer360.jsx';
 
 
@@ -72,6 +73,7 @@ export default function AppointmentDrawer({ app, onClose, actions, profile }) {
             <Row icon={CalendarDays} label="Ngày hẹn" value={app.appointment_date ? fmtDayTitle(parseYMD(app.appointment_date)) : null} strong />
             <Row icon={Clock} label="Khung giờ" value={start != null ? `${minToTime(start)} – ${minToTime(start + durationOf(app))}` : 'Chưa có giờ'} />
             <Row icon={Stethoscope} label={recheck ? 'Lý do tái khám' : 'Dịch vụ'} value={(app.service || '').replace('[Tái khám] ', '')} strong />
+            {!recheck && <ServiceItemsList className="py-2.5 pl-11" items={app.service_items_final?.length ? app.service_items_final : app.service_items} totalLabel={app.service_items_final?.length ? 'Đã chốt' : 'Tổng dự kiến'} />}
             {recheck ? (
               <>
                 <Row icon={Tag} label="DV đã dùng" value={app.used_service} />

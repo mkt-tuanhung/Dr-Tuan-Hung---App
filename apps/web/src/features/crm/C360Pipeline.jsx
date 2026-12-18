@@ -15,6 +15,7 @@ import {
   Activity, HeartPulse, Smile, Pencil, ChevronDown, Stethoscope, AlertTriangle, Link as LinkIcon, Check,
 } from 'lucide-react';
 import { APPT_TONE, isRecheck } from '@/features/appointments/calendarUtils';
+import { ServiceItemsList } from '@/components/ServiceItems.jsx';
 import { JOURNEY as SURGERY_JOURNEY } from '@/features/appointments/journey.jsx';
 
 const money = (n) => `${Math.round(Number(n || 0)).toLocaleString('vi-VN')}đ`;
@@ -246,6 +247,7 @@ export default function C360Pipeline({ d, appts, lead, who, staff = [], jIdx, ca
               {a.test_status && <Kv label="Xét nghiệm">{a.test_status}</Kv>}
               {a.notes && <Kv label={a.status === 'bong' ? 'Lý do rớt / ghi chú' : 'Ghi chú'} wide>{a.notes}</Kv>}
             </div>
+            <ServiceItemsList className="mt-3 e-subtle px-3 py-2.5" items={a.service_items} totalLabel="Tổng dự kiến" />
             {a.social_link && <a href={a.social_link} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-[12.5px] font-medium text-teal-700 hover:underline"><LinkIcon className="w-3 h-3" /> Link tham khảo</a>}
             {canSeeConsult && (a.consult_note || a.extra_consult || urlsOf(a.consult_image_urls).length > 0) && (
               <div className="mt-3 e-subtle px-3 py-2.5">
@@ -305,6 +307,7 @@ export default function C360Pipeline({ d, appts, lead, who, staff = [], jIdx, ca
                 {a.surgery_notes && <Kv label="Ghi chú ca mổ" wide>{a.surgery_notes}</Kv>}
                 {a.truc_dem_notes && <Kv label="Ghi chú trực đêm" wide>{a.truc_dem_notes}</Kv>}
               </div>
+              <ServiceItemsList className="mt-3 e-subtle px-3 py-2.5" items={a.service_items_final} totalLabel="Doanh thu" />
               <Thumbs urls={urlsOf(a.hospital_fee_proof)} onOpen={onOpenImages} size="w-14 h-14" />
             </ApptCard>
           );
