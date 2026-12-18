@@ -67,6 +67,7 @@ export function takePendingFocus(tab) {
 // Icon + màu theo loại thông báo (dùng chung cho chuông & trang Thông báo).
 export const NOTIF_ICON = {
   expense_approved: { Icon: Wallet, cls: 'bg-teal-100 text-teal-600' },
+  debt_reminder: { Icon: Wallet, cls: 'bg-amber-100 text-amber-600' },
   expense_paid: { Icon: Wallet, cls: 'bg-teal-100 text-teal-600' },
   community_post: { Icon: MessageCircle, cls: 'bg-blue-100 text-blue-600' },
   community_comment: { Icon: MessageCircle, cls: 'bg-indigo-100 text-indigo-600' },

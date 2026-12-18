@@ -15,6 +15,7 @@ import {
   Activity, HeartPulse, Smile, Pencil, ChevronDown, Stethoscope, AlertTriangle, Link as LinkIcon, Check,
 } from 'lucide-react';
 import { APPT_TONE, isRecheck } from '@/features/appointments/calendarUtils';
+import { AppointmentPayment } from '@/features/payments/SurgeryPayments.jsx';
 import { ServiceItemsList } from '@/components/ServiceItems.jsx';
 import { JOURNEY as SURGERY_JOURNEY } from '@/features/appointments/journey.jsx';
 
@@ -308,6 +309,7 @@ export default function C360Pipeline({ d, appts, lead, who, staff = [], jIdx, ca
                 {a.truc_dem_notes && <Kv label="Ghi chú trực đêm" wide>{a.truc_dem_notes}</Kv>}
               </div>
               <ServiceItemsList className="mt-3 e-subtle px-3 py-2.5" items={a.service_items_final} totalLabel="Doanh thu" />
+              <AppointmentPayment appt={a} />
               <Thumbs urls={urlsOf(a.hospital_fee_proof)} onOpen={onOpenImages} size="w-14 h-14" />
             </ApptCard>
           );
