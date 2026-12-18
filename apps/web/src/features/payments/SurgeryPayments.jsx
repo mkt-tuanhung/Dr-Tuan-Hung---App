@@ -92,7 +92,7 @@ export function PaymentModal({ appt, onClose, onSaved }) {
                 <input type="date" value={f.due} onChange={e => setF(p => ({ ...p, due: e.target.value }))} className="e-input max-lg:!h-11 max-lg:!text-[16px]" /></label>
             </div>
           )}
-          <label className="block"><span className="e-label">Ghi chú</span>
+          <label className="block"><span className="e-label">{f.status === 'debt' ? 'Lý do hẹn trả / ghi chú' : 'Ghi chú'}</span>
             <textarea rows={2} value={f.note} onChange={e => setF(p => ({ ...p, note: e.target.value }))} className="e-textarea resize-none max-lg:!text-[16px]" placeholder="VD: khách chuyển khoản phần còn lại khi cắt chỉ" /></label>
           {f.status === 'debt' && <p className="text-[12.5px] text-slate-500">Sale phụ trách được nhắc 3 ngày một lần trong nhóm Telegram đến khi khách trả đủ. Khách trả bớt thì sửa lại số còn nợ.</p>}
           {logs.length > 0 && (
