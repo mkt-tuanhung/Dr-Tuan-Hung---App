@@ -1,4 +1,7 @@
 // Telegram bot webhook — liên kết tài khoản (/start <nonce>) + duyệt/từ chối qua nút bấm.
+// + HỎI CÔNG NỢ: trong nhóm công nợ (clinic_settings.debt_tg_chat_id), tag bot kèm chữ "công nợ" (hoặc trả lời tin của bot,
+//   hoặc gõ /congno) -> bot gửi công nợ từng khách, ngày + lý do hẹn trả, tổng toàn hệ thống. Nhóm khác: bot im lặng.
+//   Tin CHỈ có công nợ — KHÔNG có lãi lỗ, doanh thu, chi phí.
 // Deploy với "Verify JWT" = OFF (Telegram không gửi JWT).
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
@@ -38,6 +41,93 @@ const JOURNEY_ROLES = ['dieu_duong', 'admin'];
 // (các ID cách nhau dấu phẩy, VD "123456789,987654321"). Không cần liên kết app.
 const ALLOWED_IDS = (Deno.env.get('TELEGRAM_JOURNEY_ALLOWED_IDS') || '')
   .split(',').map((x) => x.trim()).filter(Boolean);
+
+// ===== HỎI CÔNG NỢ TRONG NHÓM =====
+const APP_URL = (Deno.env.get('APP_URL') || 'https://dr-tuan-hung-app-web-ujkb.vercel.app').replace(/\/+$/, '');
+const vnd = (n: number) => `${String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.')}đ`;
+const dmy = (d: string) => String(d).slice(0, 10).split('-').reverse().join('/');
+const plain = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase().replace(/\s+/g, ' ');
+
+let bot: { id: number; username: string } | null = null;
+async function getBot() {
+  if (!bot) bot = (await (await api('getMe', {})).json())?.result || null;
+  return bot;
+}
+
+// Người trong nhóm đang nói với bot? -> 'report' (hỏi công nợ) | 'help' (tag nhưng không rõ hỏi gì) | null
+// deno-lint-ignore no-explicit-any
+export function askKind(msg: any, me: { id: number; username: string }): 'report' | 'help' | null {
+  const text = String(msg?.text || '');
+  const at = `@${me.username}`.toLowerCase();
+  const cmd = text.match(/^\/(\w+)(@\w+)?/);
+  if (cmd) return cmd[1].toLowerCase() === 'congno' && (!cmd[2] || cmd[2].toLowerCase() === at) ? 'report' : null;
+  // deno-lint-ignore no-explicit-any
+  const tagged = (msg?.entities || []).some((e: any) => (e.type === 'mention' && text.slice(e.offset, e.offset + e.length).toLowerCase() === at)
+    || (e.type === 'text_mention' && e.user?.id === me.id));
+  const asks = /\b(cong no|con no|khach no|no bao nhieu)\b/.test(plain(text));
+  if (tagged) return asks ? 'report' : 'help';
+  return msg?.reply_to_message?.from?.id === me.id && asks ? 'report' : null;
+}
+
+// deno-lint-ignore no-explicit-any
+export function debtReport(rows: any[], now = new Date()): string[] {
+  const vn = new Date(now.getTime() + 7 * 3600 * 1000).toISOString(), today = vn.slice(0, 10);
+  const at = `${vn.slice(11, 16)} ${dmy(today)}`;
+  if (!rows.length) return [`✅ <b>CÔNG NỢ HIỆN TẠI</b>\nKhông còn khách nào nợ.\n🕒 ${at}`];
+  const late = (d: string) => Math.round((Date.parse(today) - Date.parse(d)) / 864e5);
+  // deno-lint-ignore no-explicit-any
+  const sum = (l: any[]) => l.reduce((t, x) => t + Number(x.debt_amount), 0);
+  const overdue = rows.filter((x) => late(x.due_date) > 0);
+  const lines = [`💰 <b>CÔNG NỢ HIỆN TẠI</b>\n🕒 ${at}`];
+  [...rows].sort((a, b) => String(a.due_date).localeCompare(String(b.due_date))).forEach((x, i) => {
+    const sale = [x.appt?.sale, x.appt?.telesale, x.appt?.telesale2].find((p) => p?.is_active)?.full_name;
+    const l = late(x.due_date);
+    lines.push(`\n${i + 1}. <b>${esc(x.appt?.customer_name)}</b>: <b>${vnd(Number(x.debt_amount))}</b>`
+      + `\n    Hẹn trả: ${dmy(x.due_date)}${l > 0 ? ` ⚠️ quá hạn ${l} ngày` : l === 0 ? ' (hôm nay)' : ''}`
+      + `\n    Lý do: ${x.note ? esc(String(x.note).slice(0, 300)) : '<i>chưa ghi</i>'}`
+      + (sale ? `\n    Sale: ${esc(sale)}` : ''));
+  });
+  lines.push(`\n<b>TỔNG CÔNG NỢ TOÀN HỆ THỐNG: ${vnd(sum(rows))}</b>\n${rows.length} khách còn nợ${overdue.length ? `, ${overdue.length} khách quá hạn (${vnd(sum(overdue))})` : ''}`);
+  // Telegram tối đa 4.096 ký tự / tin
+  const out = [''];
+  for (const l of lines) {
+    if (out[out.length - 1].length + l.length > 3800) out.push('');
+    out[out.length - 1] += (out[out.length - 1] ? '\n' : '') + l;
+  }
+  return out.map((t) => t.trim()).filter(Boolean);
+}
+
+// deno-lint-ignore no-explicit-any
+async function answerDebt(msg: any) {
+  const me = await getBot();
+  const kind = me && askKind(msg, me);
+  if (!kind) return;
+  const chat = String(msg.chat.id);
+  const { data: cfg, error: cfgErr } = await supabase.from('clinic_settings').select('debt_tg_chat_id').limit(1).maybeSingle();
+  if (cfgErr) throw new Error(cfgErr.message);
+  const group = String(cfg?.debt_tg_chat_id || '');
+  if (!group) return;
+  if (group !== chat) {
+    // Nhóm có thể vừa lên supergroup nên đổi mã: chỉ tin mã mới do CHÍNH Telegram trả về. Nhóm khác: im lặng.
+    const r = await (await api('sendChatAction', { chat_id: group, action: 'typing' })).json();
+    if (String(r?.parameters?.migrate_to_chat_id || '') !== chat) return;
+    await supabase.from('clinic_settings').update({ debt_tg_chat_id: chat }).eq('debt_tg_chat_id', group);
+  }
+  // Trả lời đúng tin vừa hỏi; tin hỏi không có thật (webhook bị giả mạo) thì Telegram từ chối -> không gửi gì
+  const send = async (text: string, extra: Record<string, unknown> = {}) => {
+    const r = await (await api('sendMessage', { chat_id: chat, text, parse_mode: 'HTML', disable_web_page_preview: true, reply_parameters: { message_id: msg.message_id }, ...extra })).json();
+    if (!r?.ok) throw new Error(r?.description || 'Telegram lỗi');
+  };
+  if (kind === 'help') return await send(`Anh/chị muốn xem công nợ thì tag em kèm chữ "công nợ", ví dụ:\n@${me!.username} tổng công nợ hiện tại`);
+  const { data, error } = await supabase.from('surgery_payments')
+    .select('debt_amount, due_date, note, appt:customer_appointments!inner(customer_name, status, sale:profiles!sale_id(full_name, is_active), telesale:profiles!telesale_id(full_name, is_active), telesale2:profiles!telesale_id_2(full_name, is_active))')
+    .eq('status', 'debt').eq('appt.status', 'phau_thuat').limit(1000);
+  if (error) { await send('⚠️ Chưa đọc được công nợ, anh/chị thử lại sau ít phút.'); throw new Error(error.message); }
+  const parts = debtReport(data || []);
+  for (let i = 0; i < parts.length; i++) {
+    await send(parts[i], i === parts.length - 1 ? { reply_markup: { inline_keyboard: [[{ text: '🔎 Mở Công nợ', url: `${APP_URL}/?tab=finance&focus=cong_no` }]] } } : {});
+  }
+}
 
 Deno.serve(async (req) => {
   try {
@@ -134,6 +224,11 @@ Deno.serve(async (req) => {
 
     // 2) Liên kết tài khoản
     const msg = update.message;
+    // 3) Hỏi công nợ trong nhóm
+    if (msg?.text && ['group', 'supergroup'].includes(msg.chat?.type) && !msg.from?.is_bot && !msg.text.startsWith('/start')) {
+      await answerDebt(msg).catch((e) => console.error('hoi cong no:', (e as Error).message));
+      return new Response('ok');
+    }
     if (msg?.text?.startsWith('/start')) {
       const chatId = msg.chat.id;
       const nonce = msg.text.split(' ')[1];
