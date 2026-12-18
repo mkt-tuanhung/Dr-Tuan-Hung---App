@@ -60,7 +60,7 @@ const FinanceManagementPage = () => {
   const [activeTab, setActiveTab] = useState('revenue');
   const canConfirmPay = canConfirmPayment(profile);
   const [payFor, setPayFor] = useState(null);   // ca đang xác nhận thanh toán
-  // Mở từ thông báo nhắc nợ (link finance#cong_no) -> vào thẳng tab Công nợ
+  // Mở từ tin nhắc nợ trong nhóm Telegram (?tab=finance&focus=cong_no) -> vào thẳng tab Công nợ
   useEffect(() => {
     const go = (f) => { if (f?.id === 'cong_no') setActiveTab('debts'); };
     go(takePendingFocus('finance'));
