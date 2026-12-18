@@ -86,8 +86,9 @@ export function eventMessage(log: Log, prev: Log | null, appt: any, by: string |
 
 async function sendEvent(id: string, chat: string) {
   // Nhận việc: chỉ 1 lần gọi được gửi dòng này
-  const { data: got } = await db.from('surgery_payment_logs').update({ tg_sent_at: new Date().toISOString() }).eq('id', id).is('tg_sent_at', null)
+  const { data: got, error: readErr } = await db.from('surgery_payment_logs').update({ tg_sent_at: new Date().toISOString() }).eq('id', id).is('tg_sent_at', null)
     .select('id, appointment_id, status, revenue, debt_amount, due_date, note, created_at, by:profiles!created_by(full_name), appt:customer_appointments!appointment_id(customer_name, service, sale:profiles!sale_id(full_name, telegram_chat_id), telesale:profiles!telesale_id(full_name, telegram_chat_id))');
+  if (readErr) { console.error('debt-telegram event', readErr.message); return { ok: false, error: readErr.message, chat }; }
   // deno-lint-ignore no-explicit-any
   const log = got?.[0] as any;
   if (!log) return { ok: true, sent: 0, chat };
