@@ -354,6 +354,11 @@ Deno.serve(async (req) => {
 
     const isRecheck = String(rec.service || '').startsWith('[Tái khám]');
     const serviceClean = String(rec.service || '').replace('[Tái khám] ', '');
+    // Thẻ dịch vụ dự kiến (customer_appointments.service_items): mỗi dịch vụ 1 dòng kèm giá.
+    // CHỈ dùng cho nhóm vốn đã có giá (Lịch tư vấn, Hồ sơ) — nhóm Phẫu thuật / Hành trình chỉ có TÊN dịch vụ.
+    const svcLines = (!isRecheck && Array.isArray(rec.service_items) && rec.service_items.length)
+      // deno-lint-ignore no-explicit-any
+      ? rec.service_items.map((s: any) => `\n   • ${esc(s.name)}${s.price != null ? `: ${Number(s.price).toLocaleString('vi-VN')}đ` : ''}`).join('') : '';
     const kh = `<b>${esc(rec.customer_name)}</b>${rec.phone ? ' ' + esc(rec.phone) : ''}`;
     const [teleName, tele2Name, saleName] = await Promise.all([
       nameOf(rec.telesale_id), nameOf(rec.telesale_id_2), nameOf(rec.sale_id),
@@ -395,7 +400,7 @@ Deno.serve(async (req) => {
         line('Ngày tư vấn', dShort(rec.appointment_date) || nowVN()) +
         line('Tên khách', `<b>${esc(rec.customer_name)}</b>`) +
         line('SĐT', esc(rec.phone)) +
-        line('Dịch vụ tư vấn', esc(isRecheck ? rec.used_service || serviceClean : serviceClean)) +
+        line('Dịch vụ tư vấn', svcLines || esc(isRecheck ? rec.used_service || serviceClean : serviceClean)) +
         line('Giá dự kiến', rec.expected_bill ? money(rec.expected_bill) : '') +
         staffLines +
         line('Ghi chú tư vấn', esc(noteNow)) +
@@ -436,6 +441,7 @@ Deno.serve(async (req) => {
           await send(CHAT_JOURNEY,
             `⚕️ <b>CHỐT PHẪU THUẬT</b>` +
             line('KH', kh) +
+            line('Dịch vụ', esc(serviceClean)) +
             line('Loại phẫu thuật', esc(rec.surgery_type || serviceClean)) +
             line('Ngày mổ', dShort(rec.surgery_date)) +
             staffLines +
@@ -500,7 +506,7 @@ Deno.serve(async (req) => {
         : `📅 <b>Thông báo lịch ngày ${dShort(rec.appointment_date)}</b>` +
           line('Thời gian', tShort(rec.appointment_time)) +
           line('KH', kh) +
-          line('Dịch vụ', esc(serviceClean)) +
+          line('Dịch vụ', svcLines || esc(serviceClean)) +
           line('Tham khảo thêm', esc(rec.extra_consult)) +
           line('Tổng bill dự kiến', money(rec.expected_bill)) +
           line('Cọc', money(rec.deposit_amount)) +

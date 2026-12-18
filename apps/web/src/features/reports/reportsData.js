@@ -8,6 +8,8 @@
 import { supabase } from '@/lib/supabaseClient';
 import { vnToday } from '@/lib/vnTime';
 import { isRecheck } from '@/lib/kpiCalc';
+import { revenueLines } from '@/lib/serviceItems';
+import { norm } from '@/lib/serviceText';
 
 // Doanh thu = cột revenue (giống "Doanh thu" ở Tổng quan Admin; KPI Sale coi upsale là
 // MỘT PHẦN của revenue: phần cơ bản = revenue - upsale_revenue). Đổi thành true nếu
@@ -136,7 +138,7 @@ export async function loadReportData(range) {
       .select('id, appointment_date, status, service, sale_id, telesale_id, telesale_id_2, customer_source')
       .gte('appointment_date', lo).lte('appointment_date', hi).order('id')),
     fetchAll(() => supabase.from('customer_appointments')
-      .select('id, surgery_date, revenue, upsale_revenue, service, customer_source, sale_id, telesale_id, telesale_id_2')
+      .select('id, surgery_date, revenue, upsale_revenue, service, service_items_final, customer_source, sale_id, telesale_id, telesale_id_2')
       .eq('status', 'phau_thuat').gte('surgery_date', lo).lte('surgery_date', hi).order('id')),
     fetchAll(() => supabase.from('customer_appointments')
       .select('id, deposit_date, deposit_amount, service, sale_id, telesale_id, telesale_id_2')
@@ -210,10 +212,14 @@ const clean = (s, fallback) => String(s || '').trim() || fallback;
 export function topServices(data, from, to) {
   const map = {};
   data.surgeries.filter(a => inRange(a.surgery_date, from, to)).forEach(a => {
-    const name = clean(a.service, 'Chưa ghi dịch vụ');
-    map[name] = map[name] || { name, revenue: 0, count: 0 };
-    map[name].revenue += revenueOf(a);
-    map[name].count += 1;
+    // Ca có thẻ dịch vụ: tách từng dịch vụ theo giá chốt. Ca cũ: giữ nguyên cả cụm chữ.
+    revenueLines(a, revenueOf(a)).forEach(l => {
+      const name = clean(l.name, 'Chưa ghi dịch vụ');
+      const k = norm(name);
+      map[k] = map[k] || { name, revenue: 0, count: 0 };
+      map[k].revenue += l.revenue;
+      map[k].count += 1;
+    });
   });
   return Object.values(map);
 }

@@ -9,6 +9,8 @@ import { useAuth } from '@/contexts/AuthContext.jsx';
 import { Plus, X, Calendar as CalendarIcon, Phone, User, Activity, Edit, Trash2, Clock, CalendarDays, Stethoscope, Wallet, Ban, Link as LinkIcon, FileText, ImagePlus, Loader2, MessageCircle, UserCheck, List, BarChart2 } from 'lucide-react';
 import { PieChart, Pie, Cell, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, Legend } from 'recharts';
 import MoneyInput from '@/components/MoneyInput.jsx';
+import { ServiceItemsEditor } from '@/components/ServiceItems.jsx';
+import { canPriceServices, expectedItemsOf, finalItemsOf, expectedPatch, expectedChange, finalChange, itemsError, finalError, sumItems, legacyOf, legacyBill } from '@/lib/serviceItems';
 import { useFocusHighlight } from '@/lib/useFocusHighlight';
 import { phoneFor, isSaleOffline } from '@/lib/phoneMask';
 import ResourceCalendar from '@/features/appointments/ResourceCalendar.jsx';
@@ -162,7 +164,7 @@ const AppointmentManagementPage = () => {
   const [consultView, setConsultView] = useState(null);
   const [evalForm, setEvalForm] = useState({
     status: 'phau_thuat', surgery_type: 'Tiểu phẫu',
-    expected_surgery_date: vnToday(), revenue: '', upsale_revenue: '', service: '',
+    expected_surgery_date: vnToday(), items: [], finalItems: [],
     deposit_date: vnToday(), deposit_amount: '', notes: '', consult_note: '',
     surgery_plan: '', plan_date: ''   // form cọc: ngày PT dự kiến (có ngày / PT trong tháng / chưa có)
   });
@@ -384,6 +386,10 @@ const AppointmentManagementPage = () => {
     if (!createForm.customer_name || !createForm.appointment_date) {
       toast.error('Vui lòng nhập Tên và Ngày hẹn'); return;
     }
+    if (createForm.appointment_type === 'new') {
+      const svcErr = itemsError(createForm.items);
+      if (svcErr) { toast.error(svcErr); return; }
+    }
     setSaving(true);
     try {
       const isRecheck = createForm.appointment_type === 'recheck';
@@ -392,9 +398,10 @@ const AppointmentManagementPage = () => {
         phone: createForm.phone,
         appointment_date: createForm.appointment_date,
         appointment_time: createForm.appointment_time,
-        service: isRecheck ? `[Tái khám] ${createForm.service.replace('[Tái khám] ', '')}` : createForm.service,
+        // Dịch vụ: lịch mới = các thẻ dịch vụ (tự ra tên + bill dự kiến); tái khám = 1 dòng chữ như cũ
+        ...(isRecheck ? { service: `[Tái khám] ${createForm.service.replace('[Tái khám] ', '')}`, service_items: null, expected_bill: 0 }
+          : createForm.id ? expectedChange(createForm.origApp, createForm.items) : expectedPatch(createForm.items, 0)),
         test_status: isRecheck ? 'Không cần' : createForm.test_status,
-        expected_bill: isRecheck ? 0 : (createForm.expected_bill || 0),
         deposit_amount: isRecheck ? 0 : (createForm.deposit_amount || 0),
         telesale_id: isRecheck ? null : (createForm.telesale_id || null),
         telesale_id_2: isRecheck ? null : (createForm.telesale_id_2 || null),
@@ -444,7 +451,7 @@ const AppointmentManagementPage = () => {
       return;
     }
     setCreateForm({
-      id: app.id,
+      id: app.id, origApp: app, items: expectedItemsOf(app),
       appointment_type: app.service?.startsWith('[Tái khám]') ? 'recheck' : 'new',
       appointment_date: app.appointment_date || '',
       appointment_time: app.appointment_time || '',
@@ -506,9 +513,7 @@ const AppointmentManagementPage = () => {
       status: app.status === 'scheduled' ? 'phau_thuat' : app.status,
       surgery_type: app.surgery_type || 'Tiểu phẫu',
       expected_surgery_date: app.expected_surgery_date || app.surgery_date || vnToday(),
-      revenue: app.revenue || '',
-      upsale_revenue: app.upsale_revenue || '',
-      service: app.service || '',
+      items: expectedItemsOf(app), finalItems: finalItemsOf(app),
       deposit_date: app.deposit_date || vnToday(),
       deposit_amount: app.deposit_amount || '',
       notes: app.notes || '',
@@ -546,20 +551,24 @@ const AppointmentManagementPage = () => {
       const planErr = surgeryPlanError(evalForm.surgery_plan, evalForm.plan_date);
       if (planErr) { toast.error(planErr); return; }
     }
+    if (evalForm.status === 'phau_thuat') {
+      const svcErr = finalError(evalApp, evalForm.finalItems);
+      if (svcErr) { toast.error(svcErr); return; }
+    }
     setSaving(true);
     try {
       let updateData = { status: evalForm.status, surgery_type: evalForm.surgery_type };
       if (evalForm.status === 'phau_thuat') {
         // Lên phẫu thuật: ghi doanh thu/ngày mổ, xoá dấu bong cũ (nếu có)
-        updateData = { ...updateData, surgery_date: evalForm.expected_surgery_date, expected_surgery_date: evalForm.expected_surgery_date, expected_surgery_plan: 'date', revenue: evalForm.revenue || 0, upsale_revenue: evalForm.upsale_revenue || 0, service: evalForm.service, bong_date: null };
+        updateData = { ...updateData, surgery_date: evalForm.expected_surgery_date, expected_surgery_date: evalForm.expected_surgery_date, expected_surgery_plan: 'date', ...finalChange(evalApp, evalForm.finalItems), bong_date: null };
       } else if (evalForm.status === 'coc') {
         // Cọc: chưa mổ → xoá doanh thu/ngày mổ và dấu bong cũ
-        updateData = { ...updateData, deposit_date: evalForm.deposit_date, deposit_amount: evalForm.deposit_amount || 0, service: evalForm.service, ...surgeryPlanPatch(evalForm.surgery_plan, evalForm.plan_date), revenue: 0, upsale_revenue: 0, surgery_date: null, bong_date: null };
+        updateData = { ...updateData, deposit_date: evalForm.deposit_date, deposit_amount: evalForm.deposit_amount || 0, ...expectedChange(evalApp, evalForm.items), ...surgeryPlanPatch(evalForm.surgery_plan, evalForm.plan_date), service_items_final: null, revenue: 0, upsale_revenue: 0, surgery_date: null, bong_date: null };
       } else if (evalForm.status === 'bong') {
         // Bong: huỷ → xoá doanh thu/ngày mổ để không lọt vào thống kê; bắt buộc chọn lý do bong
         const br = await askReason({ title: 'Lý do khách bong', subtitle: evalApp.customer_name, options: BONG_REASONS });
         if (!br) { setSaving(false); return; }
-        updateData = { ...updateData, notes: evalForm.notes, bong_reason: br.text, bong_date: vnToday(), revenue: 0, upsale_revenue: 0, surgery_date: null };
+        updateData = { ...updateData, notes: evalForm.notes, bong_reason: br.text, bong_date: vnToday(), service_items_final: null, revenue: 0, upsale_revenue: 0, surgery_date: null };
       }
 
       // Hồ sơ tư vấn: upload ảnh mới + giữ ảnh cũ + ghi chú
@@ -1108,8 +1117,13 @@ const AppointmentManagementPage = () => {
                 <FormSection icon={Stethoscope} title={createForm.appointment_type === 'new' ? 'Chi tiết dịch vụ' : 'Dịch vụ tái khám'}>
                   <div className={`grid grid-cols-1 gap-3.5 ${createForm.appointment_type === 'new' ? 'md:grid-cols-2' : 'md:grid-cols-2'}`}>
                     <div className="md:col-span-2">
-                      <label className={FLD_LBL}>{createForm.appointment_type === 'new' ? 'Dịch vụ' : 'Lý do tái khám / Dịch vụ cũ'} <span className="text-danger-500">*</span></label>
-                      <input required value={createForm.service} onChange={e => setCreateForm({...createForm, service: e.target.value})} className={FLD_INP} placeholder={createForm.appointment_type === 'new' ? "Chọn dịch vụ" : "VD: Tái khám cắt chỉ mũi"} />
+                      {createForm.appointment_type === 'new' ? (
+                        <ServiceItemsEditor required items={createForm.items || []} onChange={items => setCreateForm(p => ({ ...p, items }))}
+                          canPrice={canPriceServices(profile)} legacyTotal={legacyBill(createForm.origApp)} />
+                      ) : (<>
+                        <label className={FLD_LBL}>Lý do tái khám / Dịch vụ cũ <span className="text-danger-500">*</span></label>
+                        <input required value={createForm.service} onChange={e => setCreateForm({...createForm, service: e.target.value})} className={FLD_INP} placeholder="VD: Tái khám cắt chỉ mũi" />
+                      </>)}
                     </div>
                     {createForm.appointment_type === 'new' && (
                       <div className="md:col-span-2">
@@ -1153,10 +1167,6 @@ const AppointmentManagementPage = () => {
                             <option>Đã xét nghiệm</option>
                             <option>Không cần</option>
                           </select>
-                        </div>
-                        <div>
-                          <label className={FLD_LBL}>Bill dự kiến (VNĐ)</label>
-                          <MoneyInput value={createForm.expected_bill} onChange={v => setCreateForm({...createForm, expected_bill: v})} className={FLD_INP} placeholder="0" />
                         </div>
                         <div>
                           <label className={FLD_LBL}>Đã cọc (VNĐ)</label>
@@ -1289,24 +1299,12 @@ const AppointmentManagementPage = () => {
               <div className="e-card-flat p-4 sm:p-5 space-y-4">
                 {evalForm.status === 'phau_thuat' && (
                   <>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      <div>
-                        <label className="e-label">Ngày phẫu thuật <span className="text-danger-500">*</span></label>
-                        <input type="date" required value={evalForm.expected_surgery_date} onChange={e => setEvalForm({...evalForm, expected_surgery_date: e.target.value})} className="e-input" />
-                      </div>
-                      <div>
-                        <label className="e-label">Doanh thu (VNĐ) <span className="text-danger-500">*</span></label>
-                        <MoneyInput required value={evalForm.revenue} onChange={v => setEvalForm({...evalForm, revenue: v})} className="e-input font-semibold tabular-nums" placeholder="VD: 50.000.000" />
-                      </div>
-                    </div>
                     <div>
-                      <label className="e-label">Doanh thu Upsale (VNĐ)</label>
-                      <MoneyInput value={evalForm.upsale_revenue} onChange={v => setEvalForm({...evalForm, upsale_revenue: v})} className="e-input font-semibold tabular-nums" placeholder="0" />
+                      <label className="e-label">Ngày phẫu thuật <span className="text-danger-500">*</span></label>
+                      <input type="date" required value={evalForm.expected_surgery_date} onChange={e => setEvalForm({...evalForm, expected_surgery_date: e.target.value})} className="e-input" />
                     </div>
-                    <div>
-                      <label className="e-label">Dịch vụ thực tế làm</label>
-                      <input type="text" value={evalForm.service} onChange={e => setEvalForm({...evalForm, service: e.target.value})} className="e-input" placeholder="VD: Nâng mũi" />
-                    </div>
+                    <ServiceItemsEditor final required items={evalForm.finalItems} onChange={finalItems => setEvalForm(p => ({ ...p, finalItems }))}
+                      canPrice={canPriceServices(profile)} expectedTotal={sumItems(evalApp.service_items)} {...legacyOf(evalApp)} />
                   </>
                 )}
 
@@ -1324,10 +1322,8 @@ const AppointmentManagementPage = () => {
                     </div>
                     <ExpectedSurgeryField plan={evalForm.surgery_plan} date={evalForm.plan_date}
                       onChange={({ plan, date }) => setEvalForm({ ...evalForm, surgery_plan: plan, plan_date: date })} />
-                    <div>
-                      <label className="e-label">Dịch vụ sử dụng</label>
-                      <input type="text" value={evalForm.service} onChange={e => setEvalForm({...evalForm, service: e.target.value})} className="e-input" />
-                    </div>
+                    <ServiceItemsEditor items={evalForm.items} onChange={items => setEvalForm(p => ({ ...p, items }))}
+                      canPrice={canPriceServices(profile)} legacyTotal={legacyBill(evalApp)} />
                   </>
                 )}
 

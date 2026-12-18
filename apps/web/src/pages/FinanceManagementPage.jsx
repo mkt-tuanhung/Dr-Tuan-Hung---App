@@ -5,7 +5,8 @@ import { useRealtimeReload } from '@/hooks/useRealtimeReload';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext.jsx';
 import { BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, Tooltip as RechartsTooltip, ResponsiveContainer, CartesianGrid, Legend } from 'recharts';
-import MoneyInput from '@/components/MoneyInput.jsx';
+import { ServiceItemsEditor, ServiceItemsList } from '@/components/ServiceItems.jsx';
+import { finalItemsOf, finalChange, finalError, sumItems, legacyOf } from '@/lib/serviceItems';
 import FinanceRevenueSummary from '@/components/FinanceRevenueSummary.jsx';
 import FinanceAdsSummary from '@/components/FinanceAdsSummary.jsx';
 import FinanceHospitalFeeSummary from '@/components/FinanceHospitalFeeSummary.jsx';
@@ -69,9 +70,9 @@ const FinanceManagementPage = () => {
   const [importing, setImporting] = useState(false);
   const [createForm, setCreateForm] = useState({
     surgery_date: vnToday(),
-    customer_name: '', phone: '', service: '',
+    customer_name: '', phone: '', items: [],
     service_group: 'Hàm mặt', customer_source: 'Ads', customer_type: 'Mới',
-    revenue: '', upsale_revenue: '', sale_id: '', telesale_id: '', telesale_id_2: '', notes: ''
+    sale_id: '', telesale_id: '', telesale_id_2: '', notes: ''
   });
   
   // Charts Data
@@ -247,18 +248,18 @@ const FinanceManagementPage = () => {
     if (!createForm.phone || !createForm.customer_name) {
       toast.error('Vui lòng nhập Tên và SĐT khách hàng'); return;
     }
+    const svcErr = finalError(createForm.orig, createForm.items);
+    if (svcErr) { toast.error(svcErr); return; }
     setSaving(true);
     try {
       const payload = {
         customer_name: createForm.customer_name,
         phone: createForm.phone,
         surgery_date: createForm.surgery_date,
-        service: createForm.service,
+        ...finalChange(createForm.orig, createForm.items),   // thẻ dịch vụ -> doanh thu, upsale (khách cũ không sửa thẻ: giữ nguyên số)
         service_group: createForm.service_group,
         customer_source: createForm.customer_source,
         customer_type: createForm.customer_type,
-        revenue: createForm.revenue || 0,
-        upsale_revenue: createForm.upsale_revenue || 0,
         sale_id: createForm.sale_id || null,
         telesale_id: createForm.telesale_id || null,
         telesale_id_2: createForm.telesale_id_2 || null,
@@ -290,20 +291,19 @@ const FinanceManagementPage = () => {
   const openCreateRevenue = () => {
     setCreateForm({
       surgery_date: vnToday(),
-      customer_name: '', phone: '', service: '',
+      customer_name: '', phone: '', items: [],
       service_group: 'Hàm mặt', customer_source: 'Ads', customer_type: 'Mới',
-      revenue: '', upsale_revenue: '', sale_id: '', telesale_id: '', telesale_id_2: '', notes: '',
+      sale_id: '', telesale_id: '', telesale_id_2: '', notes: '',
     });
     setShowCreateModal(true);
   };
 
   const openEditRevenue = (r) => {
     setCreateForm({
-      id: r.id,
+      id: r.id, orig: r, items: finalItemsOf(r),
       surgery_date: r.surgery_date || vnToday(),
-      customer_name: r.customer_name || '', phone: r.phone || '', service: r.service || '',
+      customer_name: r.customer_name || '', phone: r.phone || '',
       service_group: r.service_group || 'Hàm mặt', customer_source: r.customer_source || 'Ads', customer_type: r.customer_type || 'Mới',
-      revenue: r.revenue || '', upsale_revenue: r.upsale_revenue || '',
       sale_id: r.sale_id || '', telesale_id: r.telesale_id || '', telesale_id_2: r.telesale_id_2 || '', notes: r.notes || '',
     });
     setShowCreateModal(true);
@@ -817,6 +817,7 @@ const FinanceManagementPage = () => {
               <div className="min-w-0"><div className="text-[12px] text-teal-800/70">Doanh thu tổng</div><div className="text-[20px] font-bold text-teal-800 tabular-nums truncate">{fmt(sheet.revenue || 0)}</div></div>
               <div className="min-w-0"><div className="text-[12px] text-teal-800/70">Upsale</div><div className="text-[17px] font-bold text-slate-800 tabular-nums truncate">{fmt(sheet.upsale_revenue || 0)}</div></div>
             </div>
+            <ServiceItemsList className="e-subtle mt-3 px-3.5 py-3" items={sheet.service_items_final} totalLabel="Doanh thu" />
             <div className="e-subtle mt-3 divide-y divide-slate-100">
               <div className="flex items-start gap-3 px-3.5 py-3"><ReceiptText className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" /><span className="text-[13px] text-slate-500 w-24 shrink-0">Dịch vụ</span><span className="text-[14px] font-semibold text-slate-800 min-w-0 break-words">{sheet.service || 'N/A'}</span></div>
               <div className="flex items-start gap-3 px-3.5 py-3"><Filter className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" /><span className="text-[13px] text-slate-500 w-24 shrink-0">Phân loại</span><span className="flex flex-wrap gap-1.5"><span className="e-badge e-badge-sm e-tone-brand">{sheet.service_group || 'Chưa rõ'}</span><span className="e-badge e-badge-sm e-tone-neutral">{sheet.customer_source || 'Khác'}</span><span className="e-badge e-badge-sm e-tone-neutral">{sheet.customer_type || 'Mới'}</span></span></div>
@@ -947,12 +948,8 @@ const FinanceManagementPage = () => {
                 </section>
 
                 <section>
-                  <div className="e-caption mb-2.5">Dịch vụ &amp; nguồn khách</div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-x-4 gap-y-3">
-                    <div>
-                      <label className="e-label">Dịch vụ sử dụng <span className="text-danger-500">*</span></label>
-                      <input required value={createForm.service} onChange={e => setCreateForm({...createForm, service: e.target.value})} className="e-input max-lg:h-12 max-lg:text-[16px]" placeholder="Ví dụ: Nâng mũi" />
-                    </div>
+                  <div className="e-caption mb-2.5">Phân loại &amp; nguồn khách</div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-4 gap-y-3">
                     <div>
                       <label className="e-label">Nhóm dịch vụ <span className="text-danger-500">*</span></label>
                       <select value={createForm.service_group} onChange={e => setCreateForm({...createForm, service_group: e.target.value})} className="e-input cursor-pointer max-lg:h-12 max-lg:text-[16px]">
@@ -982,17 +979,9 @@ const FinanceManagementPage = () => {
                 </section>
 
                 <section>
-                  <div className="e-caption mb-2.5">Doanh thu</div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3">
-                    <div>
-                      <label className="e-label">Doanh thu tổng (VNĐ) <span className="text-danger-500">*</span></label>
-                      <MoneyInput required value={createForm.revenue} onChange={v => setCreateForm({...createForm, revenue: v})} className="e-input text-teal-700 font-bold tabular-nums max-lg:h-12 max-lg:text-[16px]" placeholder="0" />
-                    </div>
-                    <div>
-                      <label className="e-label">Doanh thu Upsale (VNĐ)</label>
-                      <MoneyInput value={createForm.upsale_revenue} onChange={v => setCreateForm({...createForm, upsale_revenue: v})} className="e-input font-bold tabular-nums max-lg:h-12 max-lg:text-[16px]" placeholder="0" />
-                    </div>
-                  </div>
+                  <div className="e-caption mb-2.5">Dịch vụ &amp; doanh thu</div>
+                  <ServiceItemsEditor final required items={createForm.items} onChange={items => setCreateForm(p => ({ ...p, items }))}
+                    expectedTotal={sumItems(createForm.orig?.service_items)} {...legacyOf(createForm.orig)} />
                 </section>
 
                 <section>

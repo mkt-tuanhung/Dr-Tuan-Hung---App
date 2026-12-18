@@ -7,6 +7,8 @@ import { toast } from 'sonner';
 import { Calendar, ArrowUpCircle, RotateCcw, X, MessageCircle, Phone, ChevronLeft, Wallet, UserX } from 'lucide-react';
 import ConsultButton from '@/components/ConsultButton.jsx';
 import MoneyInput from '@/components/MoneyInput.jsx';
+import { ServiceItemsEditor } from '@/components/ServiceItems.jsx';
+import { canPriceServices, expectedItemsOf, finalItemsOf, expectedChange, finalPatch, itemsError, sumItems, legacyOf, legacyBill } from '@/lib/serviceItems';
 import { phoneFor, isSaleOffline } from '@/lib/phoneMask';
 import { vnToday } from '@/lib/vnTime';
 import { Customer360Button, CustomerName } from '@/features/crm/Customer360.jsx';
@@ -53,9 +55,9 @@ const KhachBongPage = ({ isNested = false }) => {
   // Forms
   const [careForm, setCareForm] = useState({ care_status: 'Đang chăm sóc', care_notes: '' });
   const [revertForm, setRevertForm] = useState({ appointment_date: '', appointment_time: '09:00', notes: '' });
-  const [depositForm, setDepositForm] = useState({ deposit_amount: '', deposit_date: '', expected_surgery_date: '', surgery_time: '', service: '', notes: '' });
+  const [depositForm, setDepositForm] = useState({ deposit_amount: '', deposit_date: '', expected_surgery_date: '', surgery_time: '', items: [], notes: '' });
   const [surgeryForm, setSurgeryForm] = useState({
-    expected_surgery_date: '', revenue: '', upsale_revenue: '', service: '',
+    expected_surgery_date: '', items: [],
     service_group: 'Tiểu phẫu', surgery_type: 'Tiểu phẫu', customer_source: 'Ads', customer_type: 'Mới'
   });
 
@@ -132,6 +134,8 @@ const KhachBongPage = ({ isNested = false }) => {
 
   const handleSurgerySubmit = async (e) => {
     e.preventDefault();
+    const svcErr = itemsError(surgeryForm.items, { final: true });
+    if (svcErr) { toast.error(svcErr); return; }
     setSaving(true);
     let newConsult = [];
     try { newConsult = await uploadConsultFiles(consultFiles); } catch (err) { toast.error('Tải ảnh hồ sơ lỗi: ' + err.message); setSaving(false); return; }
@@ -140,9 +144,7 @@ const KhachBongPage = ({ isNested = false }) => {
         status: 'phau_thuat',
         surgery_date: surgeryForm.expected_surgery_date,
         expected_surgery_date: surgeryForm.expected_surgery_date,
-        revenue: surgeryForm.revenue,
-        upsale_revenue: surgeryForm.upsale_revenue || 0,
-        service: surgeryForm.service,
+        ...finalPatch(surgeryForm.items),   // thẻ dịch vụ đã chốt -> doanh thu, upsale
         service_group: surgeryForm.service_group,
         surgery_type: surgeryForm.surgery_type,
         customer_source: surgeryForm.customer_source,
@@ -170,7 +172,7 @@ const KhachBongPage = ({ isNested = false }) => {
         appointment_date: depositForm.deposit_date,
         expected_surgery_date: depositForm.expected_surgery_date || null,
         surgery_time: depositForm.surgery_time || null,
-        service: depositForm.service || selectedApp.service || null,
+        ...(depositForm.items.length ? expectedChange(selectedApp, depositForm.items) : {}),
         notes: (selectedApp.notes || '') + `\n[${new Date().toLocaleDateString('vi-VN')}] [Chốt cọc] ${amount.toLocaleString('vi-VN')}đ` + (depositForm.notes ? ` — ${depositForm.notes}` : ''),
       }).eq('id', selectedApp.id);
 
@@ -184,7 +186,7 @@ const KhachBongPage = ({ isNested = false }) => {
     setSelectedApp(app);
     setDepositForm({
       deposit_amount: '', deposit_date: vnToday(),
-      expected_surgery_date: app.expected_surgery_date || '', surgery_time: app.surgery_time || '', service: app.service || '', notes: '',
+      expected_surgery_date: app.expected_surgery_date || '', surgery_time: app.surgery_time || '', items: expectedItemsOf(app), notes: '',
     });
     setShowDepositModal(true);
   };
@@ -193,7 +195,7 @@ const KhachBongPage = ({ isNested = false }) => {
     setSelectedApp(app);
     setSurgeryForm({
       expected_surgery_date: app.expected_surgery_date || vnToday(),
-      revenue: app.expected_bill || '', upsale_revenue: '', service: app.service || '',
+      items: finalItemsOf(app),
       service_group: app.service_group || 'Tiểu phẫu',
       surgery_type: app.surgery_type || 'Tiểu phẫu',
       customer_source: app.customer_source || 'Ads',
@@ -445,10 +447,6 @@ const KhachBongPage = ({ isNested = false }) => {
                   <label className="e-label">Ngày phẫu thuật</label>
                   <input required type="date" value={surgeryForm.expected_surgery_date} onChange={e => setSurgeryForm({ ...surgeryForm, expected_surgery_date: e.target.value })} className="e-input" />
                 </div>
-                <div>
-                  <label className="e-label">Dịch vụ thực tế làm</label>
-                  <input required type="text" value={surgeryForm.service} onChange={e => setSurgeryForm({ ...surgeryForm, service: e.target.value })} className="e-input" placeholder="Nâng mũi..." />
-                </div>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
@@ -484,16 +482,8 @@ const KhachBongPage = ({ isNested = false }) => {
                   </select>
                 </div>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="e-label">Doanh thu (VNĐ)</label>
-                  <MoneyInput required value={surgeryForm.revenue} onChange={v => setSurgeryForm({ ...surgeryForm, revenue: v })} className="e-input" placeholder="0" />
-                </div>
-                <div>
-                  <label className="e-label">Upsale (VNĐ)</label>
-                  <MoneyInput value={surgeryForm.upsale_revenue} onChange={v => setSurgeryForm({ ...surgeryForm, upsale_revenue: v })} className="e-input" placeholder="0" />
-                </div>
-              </div>
+              <ServiceItemsEditor final required items={surgeryForm.items} onChange={items => setSurgeryForm(p => ({ ...p, items }))}
+                canPrice={canPriceServices(profile)} expectedTotal={sumItems(selectedApp?.service_items)} {...legacyOf(selectedApp)} />
               <ConsultUpdateFields note={consultNote} onNote={setConsultNote} existing={selectedApp?.consult_image_urls || []} files={consultFiles} onFiles={setConsultFiles} />
             </div>
             <div className="e-modal-footer">
@@ -523,9 +513,8 @@ const KhachBongPage = ({ isNested = false }) => {
                 </div>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="e-label">Dịch vụ dự kiến</label>
-                  <input type="text" value={depositForm.service} onChange={e => setDepositForm({ ...depositForm, service: e.target.value })} className="e-input" placeholder="Nâng mũi..." />
+                <div className="sm:col-span-2">
+                  <ServiceItemsEditor items={depositForm.items} onChange={items => setDepositForm(p => ({ ...p, items }))} canPrice={canPriceServices(profile)} legacyTotal={legacyBill(selectedApp)} />
                 </div>
                 <div>
                   <label className="e-label">Ngày dự kiến PT (tuỳ chọn)</label>

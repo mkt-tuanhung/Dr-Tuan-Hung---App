@@ -10,6 +10,8 @@ import { uploadToR2 } from '@/lib/r2Client';
 import { UserCheck, CalendarDays, X, Mic, FileText, ClipboardCheck, Phone, ImagePlus, Loader2, Play, Trash2, RotateCcw, Check, ChevronDown, ZoomIn, ChevronLeft, ChevronRight, Users, CreditCard, Activity, Star, TrendingUp, TrendingDown, SlidersHorizontal, Trophy } from 'lucide-react';
 import AudioRecorder from '@/components/AudioRecorder.jsx';
 import MoneyInput from '@/components/MoneyInput.jsx';
+import { ServiceItemsEditor, ServiceItemsList } from '@/components/ServiceItems.jsx';
+import { canPriceServices, expectedItemsOf, finalItemsOf, expectedChange, finalChange, finalError, sumItems, legacyOf, legacyBill } from '@/lib/serviceItems';
 import ImageLightbox from '@/components/ImageLightbox.jsx';
 import { vnToday } from '@/lib/vnTime';
 import { ExpectedSurgeryField, planOf, surgeryPlanPatch, surgeryPlanError, surgeryPlanLabel } from '@/features/appointments/surgeryPlan.jsx';
@@ -93,7 +95,7 @@ const KhachTuVanPage = () => {
   const loadData = useCallback(async () => {
     if (!didLoad.current) setLoading(true);
     const { data } = await supabase.from('customer_appointments')
-      .select('id, customer_name, phone, service, service_group, status, surgery_type, surgery_date, expected_surgery_date, expected_surgery_plan, revenue, upsale_revenue, deposit_date, deposit_amount, notes, consult_note, consult_image_urls, appointment_date, created_at')
+      .select('id, customer_name, phone, service, service_items, service_items_final, expected_bill, service_group, status, surgery_type, surgery_date, expected_surgery_date, expected_surgery_plan, revenue, upsale_revenue, deposit_date, deposit_amount, notes, consult_note, consult_image_urls, appointment_date, created_at')
       .or('status.in.(coc,bong,phau_thuat),consult_received.eq.true')
       .order('created_at', { ascending: false }).limit(500);
     setRows(data || []);
@@ -440,14 +442,23 @@ const KhachTuVanPage = () => {
   );
 };
 
+// Dịch vụ của khách: đã chốt -> thẻ chốt, chưa -> thẻ dự kiến, khách cũ -> dòng chữ
+const ServiceView = ({ r, fallback }) => {
+  const done = r.service_items_final?.length > 0;
+  const items = done ? r.service_items_final : r.service_items;
+  return items?.length ? <ServiceItemsList items={items} totalLabel={done ? 'Đã chốt' : 'Dự kiến'} /> : fallback;
+};
+
 // ---------- Đánh giá (ra Cọc/Bong/Phẫu thuật) ----------
 const EvalModal = ({ app, onClose, onSaved }) => {
   const today = vnToday();
+  const { profile } = useAuth();
+  const canPrice = canPriceServices(profile);
   const [f, setF] = useState({
     status: app.status === 'scheduled' ? 'phau_thuat' : app.status,
     surgery_type: app.surgery_type || 'Tiểu phẫu',
     expected_surgery_date: app.expected_surgery_date || app.surgery_date || today,
-    revenue: app.revenue || '', upsale_revenue: app.upsale_revenue || '', service: app.service || '',
+    items: expectedItemsOf(app), finalItems: finalItemsOf(app),   // thẻ dịch vụ dự kiến (cọc) / đã chốt (phẫu thuật)
     deposit_date: app.deposit_date || today, deposit_amount: app.deposit_amount || '', notes: app.notes || '',
     surgery_plan: planOf(app), plan_date: app.expected_surgery_date || '',   // form cọc: ngày PT dự kiến
   });
@@ -461,6 +472,10 @@ const EvalModal = ({ app, onClose, onSaved }) => {
       const planErr = surgeryPlanError(f.surgery_plan, f.plan_date);
       if (planErr) { toast.error(planErr); return; }
     }
+    if (f.status === 'phau_thuat') {
+      const svcErr = finalError(app, f.finalItems);
+      if (svcErr) { toast.error(svcErr); return; }
+    }
     let bongReason = null;
     if (f.status === 'bong' && app.status !== 'bong') {
       const br = await askReason({ title: 'Lý do khách bong', subtitle: app.customer_name, options: BONG_REASONS });
@@ -469,14 +484,14 @@ const EvalModal = ({ app, onClose, onSaved }) => {
     }
     setSaving(true);
     let upd = { status: f.status, surgery_type: f.surgery_type };
-    if (f.status === 'phau_thuat') upd = { ...upd, surgery_date: f.expected_surgery_date, expected_surgery_date: f.expected_surgery_date, expected_surgery_plan: 'date', revenue: f.revenue || 0, upsale_revenue: f.upsale_revenue || 0, service: f.service, bong_date: null };
+    if (f.status === 'phau_thuat') upd = { ...upd, surgery_date: f.expected_surgery_date, expected_surgery_date: f.expected_surgery_date, expected_surgery_plan: 'date', ...finalChange(app, f.finalItems), bong_date: null };
     if (f.status === 'phau_thuat' && fromCocBong) {
       let newConsult = [];
       try { newConsult = await uploadConsultFiles(consultFiles); } catch (err) { toast.error('Tải ảnh hồ sơ lỗi: ' + err.message); setSaving(false); return; }
       upd = { ...upd, consult_note: consultNote.trim() || null, consult_image_urls: [...(app.consult_image_urls || []), ...newConsult] };
     }
-    else if (f.status === 'coc') upd = { ...upd, deposit_date: f.deposit_date, deposit_amount: f.deposit_amount || 0, service: f.service, ...surgeryPlanPatch(f.surgery_plan, f.plan_date), revenue: 0, upsale_revenue: 0, surgery_date: null, bong_date: null };
-    else if (f.status === 'bong') upd = { ...upd, notes: f.notes, ...(bongReason ? { bong_reason: bongReason } : {}), bong_date: today, revenue: 0, upsale_revenue: 0, surgery_date: null };
+    else if (f.status === 'coc') upd = { ...upd, deposit_date: f.deposit_date, deposit_amount: f.deposit_amount || 0, ...expectedChange(app, f.items), ...surgeryPlanPatch(f.surgery_plan, f.plan_date), service_items_final: null, revenue: 0, upsale_revenue: 0, surgery_date: null, bong_date: null };
+    else if (f.status === 'bong') upd = { ...upd, notes: f.notes, ...(bongReason ? { bong_reason: bongReason } : {}), bong_date: today, service_items_final: null, revenue: 0, upsale_revenue: 0, surgery_date: null };
     const { data, error } = await supabase.from('customer_appointments').update(upd).eq('id', app.id).select('id, status, revenue, surgery_date');
     setSaving(false);
     if (error) { console.error('eval update error', error); toast.error(`LỖI [${error.code || '?'}]: ${error.message}`, { duration: 20000 }); return; }
@@ -502,14 +517,8 @@ const EvalModal = ({ app, onClose, onSaved }) => {
         {['Tiểu phẫu', 'Đại phẫu'].map(t => <button key={t} onClick={() => setF({ ...f, surgery_type: t })} className={`flex-1 h-10 rounded-xl border text-[14px] transition ${f.surgery_type === t ? 'bg-teal-50 text-teal-800 border-teal-500 font-semibold' : 'bg-white text-slate-600 border-slate-200 font-medium hover:border-teal-300 hover:text-teal-800'}`}>{t}</button>)}
       </div>
       {f.status === 'phau_thuat' && (<>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <Field label="Ngày mổ"><input type="date" value={f.expected_surgery_date} onChange={e => setF({ ...f, expected_surgery_date: e.target.value })} className={inp} /></Field>
-          <Field label="Doanh thu (VNĐ)"><MoneyInput value={f.revenue} onChange={v => setF({ ...f, revenue: v })} className={inp} /></Field>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <Field label="Upsale (VNĐ)"><MoneyInput value={f.upsale_revenue} onChange={v => setF({ ...f, upsale_revenue: v })} className={inp} /></Field>
-          <Field label="Dịch vụ"><input value={f.service} onChange={e => setF({ ...f, service: e.target.value })} className={inp} /></Field>
-        </div>
+        <Field label="Ngày mổ"><input type="date" value={f.expected_surgery_date} onChange={e => setF({ ...f, expected_surgery_date: e.target.value })} className={inp} /></Field>
+        <div className="mb-4"><ServiceItemsEditor final required items={f.finalItems} onChange={finalItems => setF(p => ({ ...p, finalItems }))} canPrice={canPrice} expectedTotal={sumItems(app.service_items)} {...legacyOf(app)} /></div>
         {fromCocBong && <div className="mb-4"><ConsultUpdateFields note={consultNote} onNote={setConsultNote} existing={app.consult_image_urls || []} files={consultFiles} onFiles={setConsultFiles} /></div>}
       </>)}
       {f.status === 'coc' && (<>
@@ -521,7 +530,7 @@ const EvalModal = ({ app, onClose, onSaved }) => {
           <ExpectedSurgeryField plan={f.surgery_plan} date={f.plan_date} inputClassName={inp}
             onChange={({ plan, date }) => setF({ ...f, surgery_plan: plan, plan_date: date })} />
         </div>
-        <Field label="Dịch vụ"><input value={f.service} onChange={e => setF({ ...f, service: e.target.value })} className={inp} /></Field>
+        <div className="mb-4"><ServiceItemsEditor items={f.items} onChange={items => setF(p => ({ ...p, items }))} canPrice={canPrice} legacyTotal={legacyBill(app)} /></div>
       </>)}
       {f.status === 'bong' && <Field label="Lý do bong"><textarea rows={3} value={f.notes} onChange={e => setF({ ...f, notes: e.target.value })} className={inp} placeholder="Khách kẹt tiền, đổi ý…" /></Field>}
       <ModalActions onClose={onClose} onSave={save} saving={saving} />
@@ -825,7 +834,7 @@ const CustomerScreen = ({ r, rs, canWrite, isAdmin, me, onClose, onConsult, onRe
             {r.service && (
               <div className="e-card-flat px-4 py-3">
                 <div className="e-caption mb-1.5">Dịch vụ</div>
-                <div className="text-[15px] font-semibold text-slate-900">{r.service}</div>
+                <ServiceView r={r} fallback={<div className="text-[15px] font-semibold text-slate-900">{r.service}</div>} />
               </div>
             )}
             {r.status === 'scheduled' && canWrite && (
@@ -941,7 +950,7 @@ const CustomerDetail = ({ r, rs, canWrite, isAdmin, me, onConsult, onRec, onEval
     {/* Hồ sơ tư vấn: dịch vụ + ghi chú + ảnh (ẩn cả thẻ khi chưa có gì) */}
     <div className="e-card e-card-pad space-y-3 [&:not(:has(>:nth-child(2)))]:hidden">
     <div className="e-card-title">Hồ sơ tư vấn</div>
-    {r.service && <div className="text-[14px] font-semibold text-slate-800 bg-slate-50 border border-slate-100 rounded-xl px-4 py-3">{r.service}</div>}
+    {r.service && <div className="bg-slate-50 border border-slate-100 rounded-xl px-4 py-3"><ServiceView r={r} fallback={<div className="text-[14px] font-semibold text-slate-800">{r.service}</div>} /></div>}
     {r.consult_note && <div className="text-[14px] text-slate-600 leading-relaxed whitespace-pre-line">{r.consult_note}</div>}
 
     <Thumbs urls={r.consult_image_urls || []} />
