@@ -1,5 +1,7 @@
 // ============================================================
 // Hàm tính KPI & hoa hồng dùng chung (admin + nhân sự phải khớp số)
+// Bot Telegram báo lương có BẢN SAO công thức (supabase/functions/telegram-webhook, hàm payrollRows): đổi ở đây thì đổi cả ở đó,
+// rồi chạy: node supabase/tests/bot_payroll_parity.mjs
 // ============================================================
 import { supabase } from '@/lib/supabaseClient';
 
