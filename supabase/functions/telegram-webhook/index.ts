@@ -141,10 +141,10 @@ export function debtReport(rows: any[], now = new Date()): string[] {
 
 // ===== BÁO CÁO QUẢN LÝ (chỉ nhóm report_tg_chat_id) =====
 // Đọc HẾT dòng (Supabase trả tối đa 1.000 dòng / lần); lỗi thì dừng, không báo số thiếu
-async function all(q: () => Row): Promise<Row[]> {
+async function all(q: () => Row, key = 'id'): Promise<Row[]> {
   const out: Row[] = [];
   for (let i = 0; ; i += 1000) {
-    const { data, error } = await q().order('id').range(i, i + 999);
+    const { data, error } = await q().order(key).range(i, i + 999);
     if (error) throw new Error(error.message);
     out.push(...data);
     if (data.length < 1000) return out;
@@ -321,7 +321,7 @@ async function payrollReport(p: Period): Promise<string[]> {
 const SCREEN: Record<Kind, [string, string]> = { doanhthu: ['Mở Doanh thu', 'finance'], congno: ['Mở Công nợ', 'finance&focus=cong_no'], dongtien: ['Mở Dòng tiền', 'cashflow'], bangluong: ['Mở Bảng lương', 'payroll'] };
 async function debtNow(): Promise<string[]> {
   return debtReport(await all(() => T('surgery_payments', 'debt_amount, due_date, note, appt:customer_appointments!inner(customer_name, status, sale:profiles!sale_id(full_name, is_active), telesale:profiles!telesale_id(full_name, is_active), telesale2:profiles!telesale_id_2(full_name, is_active))')
-    .eq('status', 'debt').eq('appt.status', 'phau_thuat')));
+    .eq('status', 'debt').eq('appt.status', 'phau_thuat'), 'appointment_id')); // bảng này không có cột id
 }
 
 const menu = new Set<string>(); // nhóm đã cài danh sách lệnh (gõ "/" là hiện)
