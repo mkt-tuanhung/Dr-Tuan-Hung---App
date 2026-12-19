@@ -3,9 +3,10 @@ import { supabase } from '@/lib/supabaseClient';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext.jsx';
 import { LineChart, Line, XAxis, YAxis, Tooltip as RechartsTooltip, ResponsiveContainer, CartesianGrid, Legend } from 'recharts';
-import { Plus, X, BarChart2, Edit, Save, Trash2, Search, DollarSign, Target, TrendingUp, AlertCircle, Phone, Loader2 } from 'lucide-react';
+import { Plus, X, BarChart2, Edit, Save, Trash2, Search, DollarSign, Target, TrendingUp, AlertCircle, Phone, Loader2, Pencil } from 'lucide-react';
 import MoneyInput from '@/components/MoneyInput.jsx';
 import { vnToday } from '@/lib/vnTime';
+import TrucPageDailyPhonesAdmin from '@/components/kpi/TrucPageDailyPhonesAdmin.jsx';
 
 const AdsReportPage = () => {
   const { profile } = useAuth();
@@ -19,6 +20,10 @@ const AdsReportPage = () => {
   const [performanceData, setPerformanceData] = useState([]);
   const [pageReports, setPageReports] = useState([]); // lead do Trực page nhập (page_daily_reports)
 
+  // Admin sửa SĐT xin được ngay tại đây: { staff, date } (date = null: mở cả tháng)
+  const isAdmin = [profile?.role, profile?.role_2].includes('admin');
+  const [phoneEdit, setPhoneEdit] = useState(null);
+
   const [showConfigModal, setShowConfigModal] = useState(false);
   const [configForm, setConfigForm] = useState({ budget: 0, target_leads: 0 });
 
@@ -29,8 +34,8 @@ const AdsReportPage = () => {
     amount_spent: '',
   });
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
+  const loadData = useCallback(async (silent) => {
+    if (silent !== true) setLoading(true);
     const startDate = `${year}-${String(month).padStart(2,'0')}-01`;
     const endDate = `${year}-${String(month).padStart(2, '0')}-${String(new Date(year, month, 0).getDate()).padStart(2, '0')}`;
 
@@ -62,7 +67,7 @@ const AdsReportPage = () => {
       // Lead do Trực page nhập (gộp tất cả nhân sự trực page theo ngày)
       const { data: pageData } = await supabase
         .from('page_daily_reports')
-        .select('date, total_phones, total_interested_phones, total_messages')
+        .select('staff_id, date, total_phones, total_interested_phones, total_messages')
         .gte('date', startDate)
         .lte('date', endDate);
       setPageReports(pageData || []);
@@ -187,6 +192,22 @@ const AdsReportPage = () => {
     setShowEntryModal(true);
   };
 
+  // Nhân sự trực page đang làm + người đã nghỉ nhưng có số trong tháng này
+  const openPhoneEdit = async (date = null) => {
+    const ids = [...new Set(pageReports.map(r => r.staff_id).filter(Boolean))];
+    const { data, error } = await supabase.from('profiles').select('id, full_name, is_active, role, role_2')
+      .or(`role.eq.truc_page,role_2.eq.truc_page${ids.length ? `,id.in.(${ids.join(',')})` : ''}`).order('full_name');
+    if (error) { toast.error('Không tải được nhân sự trực page: ' + error.message); return; }
+    const staff = (data || []).filter(s => s.is_active || ids.includes(s.id));
+    if (!staff.length) { toast.error('Chưa có nhân sự Trực page'); return; }
+    // Mở sẵn người có số của ngày đang bấm
+    const initial = pageReports.find(r => r.date === date)?.staff_id || staff[0].id;
+    setPhoneEdit({ staff, date, initial });
+  };
+  const phonesCell = (r) => (isAdmin
+    ? <button type="button" onClick={() => openPhoneEdit(r.date)} title="Sửa SĐT xin được" className="inline-flex items-center gap-1.5 hover:underline">{fmt(r.phones)}<Pencil className="w-3.5 h-3.5 text-slate-400" /></button>
+    : fmt(r.phones));
+
   const deleteEntry = async (id) => {
     if (!confirm('Bạn có chắc muốn xóa dữ liệu ngày này?')) return;
     try {
@@ -309,11 +330,16 @@ const AdsReportPage = () => {
             <h3 className="e-card-title">Chi tiết theo ngày</h3>
             <p className="e-card-sub">Chi tiêu do Marketing nhập · SĐT/Quan tâm/Tin nhắn lấy từ báo cáo Trực page (theo ngày)</p>
           </div>
+          <div className="flex flex-wrap gap-2">
+          {isAdmin && (
+            <button type="button" onClick={() => openPhoneEdit()} className="e-btn e-btn-outline e-btn-sm shrink-0"><Pencil className="w-4 h-4" />Sửa SĐT xin được</button>
+          )}
           {['admin', 'marketing', 'accountant'].includes(profile?.role) && (
             <button onClick={syncDailyCost} disabled={syncingCost} className="e-btn e-btn-outline e-btn-sm shrink-0">
               {syncingCost ? <Loader2 className="w-4 h-4 animate-spin" /> : <BarChart2 className="w-4 h-4" />}{syncingCost ? 'Đang lấy…' : 'Lấy chi phí hôm qua'}
             </button>
           )}
+          </div>
         </div>
         {/* Mobile: dạng thẻ */}
         <div className="md:hidden divide-y divide-slate-100 border-t border-slate-100">
@@ -332,7 +358,7 @@ const AdsReportPage = () => {
               </div>
               <div className="grid grid-cols-3 gap-2 mt-3 text-center">
                 <div className="e-subtle py-2"><div className="text-[11px] text-slate-400">Chi phí</div><div className="font-bold text-slate-800 text-[13px] tabular-nums">{fmt(r.amount_spent)}đ</div></div>
-                <div className="e-subtle py-2"><div className="text-[11px] text-slate-400">SĐT xin được</div><div className="font-bold text-info-600 text-[13px] tabular-nums">{fmt(r.phones)}</div></div>
+                <div className="e-subtle py-2"><div className="text-[11px] text-slate-400">SĐT xin được</div><div className="font-bold text-info-600 text-[13px] tabular-nums">{phonesCell(r)}</div></div>
                 <div className="e-subtle py-2"><div className="text-[11px] text-slate-400">CP/số</div><div className="font-bold text-teal-700 text-[13px] tabular-nums">{r.cpa ? fmt(r.cpa) : 0}đ</div></div>
                 <div className="e-subtle py-2"><div className="text-[11px] text-slate-400">Quan tâm</div><div className="font-bold text-lavender-600 text-[13px] tabular-nums">{fmt(r.interested)}</div></div>
                 <div className="e-subtle py-2 col-span-2"><div className="text-[11px] text-slate-400">Tin nhắn</div><div className="font-bold text-peach-600 text-[13px] tabular-nums">{fmt(r.messages)}</div></div>
@@ -363,7 +389,7 @@ const AdsReportPage = () => {
                   <tr key={r.date}>
                     <td className="font-semibold text-slate-900 tabular-nums">{r.date}</td>
                     <td className="num font-medium text-slate-700">{fmt(r.amount_spent)} đ</td>
-                    <td className="num font-bold text-info-600">{fmt(r.phones)}</td>
+                    <td className="num font-bold text-info-600">{phonesCell(r)}</td>
                     <td className="num text-lavender-600">{fmt(r.interested)}</td>
                     <td className="num text-peach-600">{fmt(r.messages)}</td>
                     <td className="num font-bold text-teal-700">{r.cpa ? fmt(r.cpa) : 0} đ</td>
@@ -413,6 +439,20 @@ const AdsReportPage = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {phoneEdit && (
+        <div className="e-modal-backdrop z-50 flex items-center justify-center p-3 lg:p-4">
+          <div className="e-modal max-w-3xl max-h-[90vh] overflow-hidden flex flex-col">
+            <div className="e-modal-header items-center shrink-0">
+              <h3 className="e-modal-title">Sửa SĐT xin được</h3>
+              <button type="button" onClick={() => setPhoneEdit(null)} className="e-icon-btn w-9 h-9 shrink-0" aria-label="Đóng"><X className="w-4 h-4" /></button>
+            </div>
+            <div className="overflow-y-auto p-3 lg:p-4">
+              <TrucPageDailyPhonesAdmin month={month} year={year} staff={phoneEdit.staff} initialStaffId={phoneEdit.initial} focusDate={phoneEdit.date} canEdit={isAdmin} onSaved={() => loadData(true)} />
+            </div>
           </div>
         </div>
       )}

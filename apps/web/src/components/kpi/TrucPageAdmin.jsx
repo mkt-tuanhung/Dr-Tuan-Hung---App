@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import { useAuth } from '@/contexts/AuthContext.jsx';
 import { toast } from 'sonner';
+import { Pencil } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend } from 'recharts';
 import { computeTrucPage } from '@/lib/kpiCalc';
 import StatCell from '@/components/kpi/StatCell.jsx';
@@ -15,6 +16,7 @@ const TrucPageAdmin = ({ month, year }) => {
   const { profile: me } = useAuth();
   const isAdmin = [me?.role, me?.role_2].includes('admin');
   const [subTab, setSubTab] = useState('assign');
+  const [dailyStaff, setDailyStaff] = useState(null); // nhân sự mở sẵn ở tab sửa SĐT
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [staff, setStaff] = useState([]);
@@ -22,8 +24,8 @@ const TrucPageAdmin = ({ month, year }) => {
   const [reports, setReports] = useState([]);
   const [form, setForm] = useState(EMPTY);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
+  const loadData = useCallback(async (silent) => {
+    if (silent !== true) setLoading(true);
     const monthStart = `${year}-${String(month).padStart(2, '0')}-01`;
     const monthEnd = `${year}-${String(month).padStart(2, '0')}-${String(new Date(year, month, 0).getDate()).padStart(2, '0')}`;
     const { data: staffData } = await supabase.from('profiles')
@@ -76,11 +78,16 @@ const TrucPageAdmin = ({ month, year }) => {
   const phoneChart = rows.map(r => ({ name: r.staff.full_name, 'Thực tế': r.phones, 'KPI': r.kpi?.target_phones || 0 }));
   const hhChart = rows.map(r => ({ name: r.staff.full_name, 'Hoa hồng': r.hh }));
 
+  // Số SĐT xin được: Admin bấm vào là sang tab sửa của đúng nhân sự đó
+  const phonesCell = (r) => (isAdmin
+    ? <button type="button" onClick={() => { setDailyStaff(r.staff.id); setSubTab('daily'); }} title="Sửa SĐT xin được theo ngày" className="inline-flex items-center gap-1.5 font-semibold text-teal-700 hover:underline">{fmt(r.phones)}<Pencil className="w-3.5 h-3.5 text-slate-400" /></button>
+    : fmt(r.phones));
+
   return (
     <div className="space-y-4">
       <div className="e-seg">
-        {[['assign', 'Giao KPI & Danh sách'], ['progress', 'Theo dõi Tiến độ'], ['daily', 'Sửa SĐT theo ngày']].map(([id, label]) => (
-          <button key={id} onClick={() => setSubTab(id)} className={`e-seg-item ${subTab === id ? 'e-seg-active' : 'text-slate-500'}`}>{label}</button>
+        {[['assign', 'Giao KPI & Danh sách', 'Giao KPI'], ['progress', 'Theo dõi Tiến độ', 'Tiến độ'], ['daily', 'Sửa SĐT theo ngày', 'Sửa SĐT']].map(([id, label, short]) => (
+          <button key={id} onClick={() => setSubTab(id)} className={`e-seg-item ${subTab === id ? 'e-seg-active' : 'text-slate-500'}`}><span className="md:hidden">{short}</span><span className="hidden md:inline">{label}</span></button>
         ))}
       </div>
 
@@ -144,7 +151,7 @@ const TrucPageAdmin = ({ month, year }) => {
                   ) : rows.map(r => (
                     <tr key={r.staff.id}>
                       <td className="font-semibold text-slate-900">{r.staff.full_name}<div className="text-[11px] text-slate-400">{r.staff.employee_id}</div></td>
-                      <td className="text-center font-semibold text-teal-700">{fmt(r.phones)}</td>
+                      <td className="text-center font-semibold text-teal-700">{phonesCell(r)}</td>
                       <td className="text-center text-lavender-600">{fmt(r.interested)}</td>
                       <td className="text-center">{fmt(r.messages)}</td>
                       <td className="text-center font-semibold">{r.rate.toFixed(1)}%</td>
@@ -166,7 +173,7 @@ const TrucPageAdmin = ({ month, year }) => {
                       <button onClick={() => editRow(r)} className={`shrink-0 e-btn e-btn-sm h-8 ${r.kpi ? 'e-btn-ghost' : 'e-btn-outline'}`}>{r.kpi ? 'Sửa KPI' : 'Giao KPI'}</button>
                     </div>
                     <div className="grid grid-cols-2 gap-2">
-                      <StatCell label="SĐT xin được" value={fmt(r.phones)} className="text-teal-700" />
+                      <StatCell label="SĐT xin được" value={phonesCell(r)} className="text-teal-700" />
                       <StatCell label="Quan tâm" value={fmt(r.interested)} className="text-lavender-600" />
                       <StatCell label="Tin nhắn" value={fmt(r.messages)} />
                       <StatCell label="Tỉ lệ xin số" value={`${r.rate.toFixed(1)}%`} />
@@ -180,7 +187,7 @@ const TrucPageAdmin = ({ month, year }) => {
       )}
 
       {subTab === 'daily' && (
-        <TrucPageDailyPhonesAdmin month={month} year={year} staff={staff} canEdit={isAdmin} />
+        <TrucPageDailyPhonesAdmin month={month} year={year} staff={staff} canEdit={isAdmin} initialStaffId={dailyStaff} onSaved={() => loadData(true)} />
       )}
 
       {subTab === 'progress' && (
@@ -237,7 +244,7 @@ const TrucPageAdmin = ({ month, year }) => {
                   {rows.map(r => (
                     <tr key={r.staff.id}>
                       <td className="font-semibold text-slate-900">{r.staff.full_name}</td>
-                      <td className="text-center text-teal-700 font-semibold">{fmt(r.phones)}</td>
+                      <td className="text-center text-teal-700 font-semibold">{phonesCell(r)}</td>
                       <td className="text-center text-slate-400">{r.kpi?.target_phones ? fmt(r.kpi.target_phones) : '—'}</td>
                       <td className="text-center text-lavender-600">{fmt(r.interested)}</td>
                       <td className="text-center">{r.rate.toFixed(1)}%</td>
