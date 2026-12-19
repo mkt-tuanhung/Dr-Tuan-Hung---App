@@ -2,9 +2,10 @@
 // ADMIN SỬA "SĐT XIN ĐƯỢC" THEO NGÀY (KPI Trực page → tab "Sửa SĐT theo ngày")
 // Từ 13/11/2026 SĐT xin được do hệ thống tự đếm 15 phút/lần. Admin sửa số của 1 ngày
 // -> số đó được KHOÁ (bộ đếm tự động và trực page không ghi đè). "Về tự động" để bỏ khoá.
+// Dùng ở KPI Trực page và ở Chi phí Ads (bấm vào số). focusDate: mở sẵn ô sửa của ngày đó.
 // Máy chủ: RPC admin_set_page_phones (supabase/page_phones_admin_edit.sql).
 // ============================================================
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Pencil, RotateCcw, Check, X, Lock } from 'lucide-react';
 import { supabase } from '@/lib/supabaseClient';
@@ -15,8 +16,9 @@ const fmt = (n) => (n || n === 0 ? new Intl.NumberFormat('vi-VN').format(n) : '�
 const dayLabel = (d) => { const [y, m, dd] = d.split('-'); const wd = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][new Date(`${d}T00:00:00`).getDay()]; return `${wd} ${dd}/${m}`; };
 const stamp = (iso) => iso ? new Date(iso).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) : '';
 
-export default function TrucPageDailyPhonesAdmin({ month, year, staff, canEdit }) {
-  const [staffId, setStaffId] = useState(staff[0]?.id || '');
+export default function TrucPageDailyPhonesAdmin({ month, year, staff, canEdit, initialStaffId, focusDate, onSaved }) {
+  const [staffId, setStaffId] = useState(initialStaffId || staff[0]?.id || '');
+  const focused = useRef(false); // chỉ tự mở ô sửa lần đầu
   const [rows, setRows] = useState(null);       // báo cáo ngày của nhân sự trong tháng
   const [names, setNames] = useState({});       // id -> tên người sửa
   const [editing, setEditing] = useState(null); // { date, value }
@@ -44,19 +46,23 @@ export default function TrucPageDailyPhonesAdmin({ month, year, staff, canEdit }
       .eq('staff_id', staffId).gte('date', ms).lte('date', me);
     if (error) { toast.error('Không tải được báo cáo: ' + error.message); setRows([]); return; }
     setRows(data || []);
+    if (focusDate && canEdit && !focused.current) {
+      focused.current = true;
+      setEditing({ date: focusDate, value: String((data || []).find(r => r.date === focusDate)?.total_phones ?? '') });
+    }
     const ids = [...new Set((data || []).map(r => r.phones_edited_by).filter(Boolean))];
     if (ids.length) {
       const { data: ps } = await supabase.from('profiles').select('id, full_name').in('id', ids);
       setNames(Object.fromEntries((ps || []).map(p => [p.id, p.full_name])));
     }
-  }, [staffId, month, year]);
+  }, [staffId, month, year, focusDate, canEdit]);
   useEffect(() => { load(); }, [load]);
 
   const byDate = useMemo(() => Object.fromEntries((rows || []).map(r => [r.date, r])), [rows]);
 
   const save = async (date, value) => {
     const n = value === null ? null : Number(value);
-    if (n !== null && (!Number.isInteger(n) || n < 0)) { toast.error('Nhập số nguyên ≥ 0'); return; }
+    if (n !== null && (String(value).trim() === '' || !Number.isInteger(n) || n < 0)) { toast.error('Nhập số nguyên ≥ 0'); return; }
     setBusy(true);
     const { error } = await supabase.rpc('admin_set_page_phones', { p_staff: staffId, p_day: date, p_phones: n });
     setBusy(false);
@@ -64,6 +70,7 @@ export default function TrucPageDailyPhonesAdmin({ month, year, staff, canEdit }
     toast.success(n === null ? `Đã trả ${dayLabel(date)} về số hệ thống đếm` : `Đã sửa ${dayLabel(date)}: ${n} SĐT`);
     setEditing(null);
     load();
+    onSaved?.();
   };
 
   const status = (r, date) => {
@@ -77,6 +84,7 @@ export default function TrucPageDailyPhonesAdmin({ month, year, staff, canEdit }
       return (
         <div className="flex items-center justify-center gap-1.5">
           <input autoFocus type="number" min="0" inputMode="numeric" value={editing.value}
+            onFocus={e => e.target.select()}
             onChange={e => setEditing(x => ({ ...x, value: e.target.value }))}
             onKeyDown={e => { if (e.key === 'Enter') save(date, editing.value); if (e.key === 'Escape') setEditing(null); }}
             className="e-input h-9 w-20 text-center tabular-nums max-lg:text-[16px]" />
