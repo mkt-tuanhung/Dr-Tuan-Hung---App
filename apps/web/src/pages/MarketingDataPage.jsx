@@ -242,9 +242,15 @@ const MD_SELECT = '*, truc_page:profiles!truc_page_id(full_name), telesale:profi
 const MD_FULL_EVERY_MS = 30 * 60 * 1000;
 const MD_WINDOW_DAYS = 7;   // lần đầu: khách có thay đổi/tương tác trong 7 ngày gần đây (+ khách hẹn gọi tới hạn)
 const MD_MORE_DAYS = 30;    // mỗi lần "Tải thêm"
+const MD_ALL_MAX = 8000;    // tổng data người dùng được xem ≤ mức này -> tải HẾT (nhân viên cần thấy & tìm được mọi data của mình)
+// Tìm kiếm: bỏ dấu tiếng Việt; SĐT chỉ lấy số, +84/84 -> 0 (copy từ Zalo/Messenger có dấu cách, +84 vẫn tìm ra)
+const unaccent = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
+const phoneNorm = (p) => { let d = String(p || '').replace(/\D/g, ''); if (d.startsWith('84') && d.length >= 11) d = '0' + d.slice(2); return d; };
+const nameKeyCache = new WeakMap();
+const nameKey = (r) => { let k = nameKeyCache.get(r); if (k === undefined) { k = unaccent(r.customer_name); nameKeyCache.set(r, k); } return k; };
 const ymdShift = (ymd, n) => { const d = new Date(`${ymd}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const vnStartIso = (ymd) => new Date(`${ymd}T00:00:00+07:00`).toISOString();
-const mdCache = { userId: null, rows: null, apptMap: null, noteCounts: null, cursor: null, fullAt: 0, windowStart: null };
+const mdCache = { userId: null, rows: null, apptMap: null, noteCounts: null, cursor: null, fullAt: 0, windowStart: null, all: false, total: null };
 const maxUpdatedAt = (list, base = null) => list.reduce((m, r) => (r.updated_at && (!m || r.updated_at > m) ? r.updated_at : m), base);
 // Cùng thứ tự với truy vấn: getfly_updated_at giảm dần (null cuối), rồi id giảm dần
 const sortMd = (list) => list.sort((a, b) => {
@@ -287,6 +293,7 @@ const MarketingDataPage = ({ initialView = null }) => {
   const [windowStart, setWindowStart] = useState(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const winRef = useRef(null);
+  const [totalCount, setTotalCount] = useState(null);   // tổng data thật trên máy chủ (theo quyền xem)
   const [search, setSearch] = useState('');
   const [fStatus, setFStatus] = useState('');
   const [fTruc, setFTruc] = useState('');
@@ -337,15 +344,23 @@ const MarketingDataPage = ({ initialView = null }) => {
     if (!didLoad.current) setLoading(true);
     // CHỈ tải khách có thay đổi trong vài ngày gần đây + khách đã tới hạn hẹn gọi lại.
     // Cũ hơn: nút "Tải thêm", lọc theo ngày, hoặc tìm kiếm (tra trên máy chủ).
-    const ws = mdCache.userId === (me?.id || null) && mdCache.windowStart ? mdCache.windowStart : ymdShift(vnToday(), -MD_WINDOW_DAYS);
+    // Đếm tổng data được xem: không quá MD_ALL_MAX thì tải HẾT (không còn giới hạn 7 ngày / nút "Tải thêm")
+    const same = mdCache.userId === (me?.id || null);
+    let all = same && mdCache.all, total = same ? mdCache.total : null;
+    if (!all) {
+      const { count, error: ce } = await supabase.from('marketing_data').select('id', { count: 'exact', head: true });
+      if (!ce && count != null) { total = count; all = count <= MD_ALL_MAX; }
+    }
+    setTotalCount(total);
+    const ws = all ? null : (same && mdCache.windowStart ? mdCache.windowStart : ymdShift(vnToday(), -MD_WINDOW_DAYS));
     winRef.current = ws; setWindowStart(ws);
     const dueIso = endOfToday().toISOString();
     // Supabase giới hạn 1.000 dòng/truy vấn -> tải theo LÔ tới khi hết sạch (tối đa 50.000).
     const list = [];
     for (let from = 0; from < 50000; from += 1000) {
-      const { data, error } = await supabase.from('marketing_data')
-        .select(MD_SELECT)
-        .or(`updated_at.gte.${vnStartIso(ws)},next_call_at.lte.${dueIso}`)
+      let qy = supabase.from('marketing_data').select(MD_SELECT);
+      if (ws) qy = qy.or(`updated_at.gte.${vnStartIso(ws)},next_call_at.lte.${dueIso}`);
+      const { data, error } = await qy
         // Mới nhất -> cũ nhất theo LẦN TƯƠNG TÁC GẦN NHẤT trên GetFly (null xuống cuối); id làm mốc phụ để phân lô ổn định
         .order('getfly_updated_at', { ascending: false, nullsFirst: false })
         .order('id', { ascending: false })
@@ -368,7 +383,7 @@ const MarketingDataPage = ({ initialView = null }) => {
       if (gs.length < 1000) break;
     }
     setNoteCounts(counts);
-    Object.assign(mdCache, { userId: me?.id || null, rows: list, apptMap: map, noteCounts: counts, cursor: maxUpdatedAt(list), fullAt: Date.now(), windowStart: ws });
+    Object.assign(mdCache, { userId: me?.id || null, rows: list, apptMap: map, noteCounts: counts, cursor: maxUpdatedAt(list), fullAt: Date.now(), windowStart: ws, all, total });
   }, [me?.id]);
 
   // Chỉ kéo các dòng đã đổi kể từ lần tải trước (thêm mới / sửa / đồng bộ GetFly)
@@ -405,7 +420,7 @@ const MarketingDataPage = ({ initialView = null }) => {
   useEffect(() => {
     if (mdCache.rows && mdCache.userId === (me?.id || null)) {
       setRows(mdCache.rows); setApptMap(mdCache.apptMap || {}); setNoteCounts(mdCache.noteCounts || {});
-      winRef.current = mdCache.windowStart; setWindowStart(mdCache.windowStart);
+      winRef.current = mdCache.windowStart; setWindowStart(mdCache.windowStart); setTotalCount(mdCache.total);
       didLoad.current = true; setLoading(false);
     }
     loadData();
@@ -484,9 +499,9 @@ const MarketingDataPage = ({ initialView = null }) => {
     const t = setTimeout(async () => {
       const safe = q.replace(/[%,()*]/g, ' ').trim();
       if (!safe) return;
-      const digits = safe.replace(/\D/g, '');
+      const digits = phoneNorm(safe);
       const cond = [`customer_name.ilike.%${safe}%`, `customer_code.ilike.%${safe}%`];
-      if (digits.length >= 3) cond.push(`phone.ilike.%${digits}%`);
+      if (digits.length >= 3) cond.push(`phone.ilike.%${digits.length >= 9 ? digits.slice(-9) : digits}%`);   // 9 số cuối: khớp cả 0xxx / 84xxx / +84 xxx
       const { data } = await supabase.from('marketing_data').select(MD_SELECT).or(cond.join(','))
         .order('updated_at', { ascending: false }).limit(200);
       if (data?.length) await mergeRows(data);
@@ -508,6 +523,14 @@ const MarketingDataPage = ({ initialView = null }) => {
   };
 
   const q = search.trim().toLowerCase();
+  const qa = unaccent(q), qd = phoneNorm(q);
+  const matchQ = (r) => {
+    if (!q) return true;
+    if (nameKey(r).includes(qa) || codeOf(r).toLowerCase().includes(q)) return true;
+    if (qd.length < 3) return false;
+    const pn = phoneNorm(r.phone);
+    return pn.includes(qd) || (qd.length >= 9 && pn.endsWith(qd.slice(-9)));
+  };
   const apptOf = (r) => apptMap[phoneKey(r.phone)];
   // (2) SẮP NGUỘI: khách Nóng / Tiềm năng quá 3 ngày chưa liên hệ
   const isColdHot = (r) => ['nong', 'tiem_nang'].includes(r.status) && (lcDays(r) === null ? (Date.now() - new Date(arrivedAt(r)).getTime()) / 86400000 > 3 : lcDays(r) > 3);
@@ -552,7 +575,7 @@ const MarketingDataPage = ({ initialView = null }) => {
   };
   // Lọc theo mọi điều kiện TRỪ trạng thái -> dùng để đếm số khách ở từng giai đoạn (kiểu Getfly)
   const baseVisible = rows.filter(r =>
-    (!q || (r.customer_name || '').toLowerCase().includes(q) || (r.phone || '').includes(q) || codeOf(r).toLowerCase().includes(q)) &&
+    matchQ(r) &&
     (!fTruc || r.truc_page_id === fTruc) &&
     (!fDay || dayKey(arrivedAt(r)) === fDay) && (!tRange || inRange(r, [tRange.from, tRange.to])) && matchTele(r) && matchChip(r));
   const visible0 = baseVisible.filter(r => !fStatus || r.status === fStatus);
@@ -646,16 +669,28 @@ const MarketingDataPage = ({ initialView = null }) => {
   const rangeCount = (k) => rows.filter(r => mineOrAll(r) && inRange(r, RANGE_CHIPS[k]())).length;
   const dueCount = rows.filter(r => (isTele ? r.telesale_id === me?.id : true) && isDue(r.next_call_at)).length;
   const stat = {
-    total: rows.length,
+    total: windowStart && totalCount != null ? Math.max(totalCount, rows.length) : rows.length,   // chưa tải hết -> tổng thật trên máy chủ
     nong: rows.filter(r => r.status === 'nong').length,
     due: rows.filter(r => isDue(r.next_call_at)).length,
     daDV: rows.filter(r => r.status === 'da_lam_dv' || apptOf(r)?.status === 'phau_thuat' || apptOf(r)?.post_op_status).length,
     mat: rows.filter(r => r.status === 'mat').length,
   };
-  const PAGE_SIZE = 20;
+  const PAGE_SIZE = 50;
   const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
   const curPage = Math.min(page, totalPages);
   const paged = visible.slice((curPage - 1) * PAGE_SIZE, curPage * PAGE_SIZE);
+  // Điện thoại: hiện HẾT danh sách (không chia trang) — vẽ dần 60 khách/lần khi cuộn tới cuối cho mượt
+  const [mobileN, setMobileN] = useState(60);
+  useEffect(() => { setMobileN(60); }, [q, chip, fStatus, fTele, fTruc, fDay, tRange]);
+  const mobileList = visible.slice(0, mobileN);
+  const moreRef = useRef(null);
+  useEffect(() => {
+    const el = moreRef.current;
+    if (!el || mobileN >= visible.length) return undefined;
+    const io = new IntersectionObserver((es) => { if (es.some(e => e.isIntersecting)) setMobileN(n => n + 60); }, { rootMargin: '600px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [mobileN, visible.length]);
   // Trao đổi gần nhất kiểu GetFly: người note + giờ + nội dung (nhật ký app mới nhất của từng khách đang hiện)
   const [lastActs, setLastActs] = useState({});
   const [actsTick, setActsTick] = useState(0);
@@ -987,8 +1022,8 @@ const MarketingDataPage = ({ initialView = null }) => {
           </div>
           {/* Mobile — thẻ gọn */}
           <div className="md:hidden divide-y divide-slate-100">
-            {paged.length === 0 && <div className="text-center py-12 text-slate-400 text-sm">Không có khách hàng phù hợp</div>}
-            {paged.map(r => { const st = APPT_STAGE(apptMap[phoneKey(r.phone)]); const isToday = dayKey(arrivedAt(r)) === todayKey(); return (
+            {mobileList.length === 0 && <div className="text-center py-12 text-slate-400 text-sm">Không có khách hàng phù hợp</div>}
+            {mobileList.map(r => { const st = APPT_STAGE(apptMap[phoneKey(r.phone)]); const isToday = dayKey(arrivedAt(r)) === todayKey(); return (
               <div key={r.id} className="flex gap-3 px-4 py-3 active:bg-slate-50" onClick={() => setDetail(r)}>
                 <span className="w-11 h-11 rounded-full bg-teal-600 text-white grid place-items-center text-[12px] font-bold shrink-0">{initials(r.customer_name)}</span>
                 <div className="min-w-0 flex-1">
@@ -1020,9 +1055,14 @@ const MarketingDataPage = ({ initialView = null }) => {
                 </div>
               </div>); })}
           </div>
-          {/* Phân trang */}
+          {visible.length > 0 && (
+            <div ref={moreRef} className="md:hidden px-4 py-3 border-t border-slate-100 text-center text-[12.5px] text-slate-500">
+              {mobileN < visible.length ? `Đang hiện ${mobileN} / ${visible.length} khách — cuộn xuống để xem tiếp` : `Đã hiện đủ ${visible.length} khách`}
+            </div>
+          )}
+          {/* Phân trang (máy tính) */}
           {totalPages > 1 && (
-            <div className="flex items-center justify-between px-4 py-3 border-t border-slate-100">
+            <div className="hidden md:flex items-center justify-between px-4 py-3 border-t border-slate-100">
               <span className="text-slate-500 text-[12.5px]">Trang {curPage}/{totalPages}</span>
               <div className="flex items-center gap-1">
                 <button disabled={curPage <= 1} onClick={() => setPage(curPage - 1)} className="w-9 h-9 rounded-xl border border-slate-200 grid place-items-center text-slate-600 disabled:opacity-40 hover:bg-slate-50"><ChevronLeft className="w-4 h-4" /></button>
