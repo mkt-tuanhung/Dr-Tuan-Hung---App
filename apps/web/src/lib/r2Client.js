@@ -36,22 +36,54 @@ export const compressImage = async (file, { maxDim = 1600, quality = 0.82 } = {}
   }
 };
 
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+// Ảnh (trừ SVG) / video / PDF — giống danh sách r2-upload cho phép
+const isAllowedType = (t = '') => (t.startsWith('image/') && t !== 'image/svg+xml') || t.startsWith('video/') || t === 'application/pdf';
+
+// PUT thẳng lên R2 bằng link ký sẵn, có hạn giờ để không treo khi mạng chập chờn
+const putPresigned = async (file, folder, timeoutMs = 60000) => {
+  const { data, error } = await supabase.functions.invoke('r2-presign', { body: { folder, filename: file.name || 'file' } });
+  if (error) throw new Error(error.message);
+  if (data?.error) throw new Error(data.error);
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), timeoutMs);
+  try {
+    const put = await fetch(data.uploadUrl, { method: 'PUT', body: file, signal: ctl.signal });
+    if (!put.ok) throw new Error('R2 từ chối (HTTP ' + put.status + ')');
+  } finally { clearTimeout(timer); }
+  return data.publicUrl;
+};
+
+// Cách cũ: gửi file qua Edge Function r2-upload (proxy)
+const putViaFunction = async (file, folder) => {
+  const form = new FormData();
+  form.append('file', file);
+  form.append('folder', folder);
+  const { data, error } = await supabase.functions.invoke('r2-upload', { body: form });
+  if (error) throw new Error(error.message);
+  if (data?.error) { const e = new Error(data.error); e.final = true; throw e; }   // lỗi do server trả về: không thử lại
+  return data.publicUrl;
+};
+
+// Ảnh tải THẲNG lên R2 (link ký sẵn) — file không phải đi qua Edge Function nên ít đứt khi sóng yếu/ảnh nặng.
+// Lỗi thì thử lại giãn cách, cuối cùng mới lùi về cách cũ qua r2-upload. Giữ NGUYÊN chữ ký + giá trị trả về (URL công khai).
 export const uploadToR2 = async (file, folder = 'avatars') => {
   const toSend = await compressImage(file);
-  const attempt = () => {
-    const form = new FormData();
-    form.append('file', toSend);
-    form.append('folder', folder);
-    return supabase.functions.invoke('r2-upload', { body: form });
-  };
-  let res = await attempt();
-  if (res.error) res = await attempt();   // thử lại 1 lần nếu lỗi mạng/tạm thời
-  const { data, error } = res;
-  if (error) throw new Error('Upload thất bại: ' + error.message);
-  if (data?.error) throw new Error(data.error);
-
-  // URL công khai để lưu vào DB / hiển thị (giống bản cũ)
-  return data.publicUrl;
+  const type = (toSend.type || '').toLowerCase();
+  if (!isAllowedType(type)) throw new Error('Loại file không được phép: ' + (toSend.type || 'không rõ'));
+  let lastErr = null;
+  for (const wait of [0, 1200, 3000]) {
+    if (wait) await sleep(wait);
+    try { return await putPresigned(toSend, folder); } catch (e) { lastErr = e; }
+  }
+  try { return await putViaFunction(toSend, folder); } catch (e) {
+    if (e.final) throw new Error('Upload thất bại: ' + e.message);
+    lastErr = e;
+  }
+  const net = /failed to send|fetch|network|abort|load failed/i.test(lastErr?.message || '');
+  throw new Error(net
+    ? 'Không gửi được ảnh — mạng đang yếu hoặc mất kết nối. Kiểm tra Wi-Fi/4G rồi bấm Lưu lại.'
+    : 'Upload thất bại: ' + (lastErr?.message || 'không rõ lỗi'));
 };
 
 // Upload THẲNG lên R2 qua presigned URL (không qua Edge Function) — dùng cho file lớn
